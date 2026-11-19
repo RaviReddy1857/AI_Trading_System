@@ -69,6 +69,19 @@ Paste data on the dashboard ("Paste FII/DII figures, events or holidays"), or ed
 - The import route only accepts JSON (`{"text": "<csv>"}`) sent from this machine (127.0.0.1 or localhost), so other websites cannot post to it.
 
 ### Data status page, inbox importers and the one-time external import
+**Daily opportunity funnel:** the Data status page includes a date picker and a plain per-strategy evidence report.
+Use `GET /api/funnel?date=2026-11-19` or `python -m app.funnel --date 2026-11-19` (JSON).
+The CLI reads the configured feed database in SQLite read-only mode; `--db PATH` selects another existing database.
+It does not start feeds, load secrets, migrate tables, or change strategy, risk or alert rules.
+Days are IST decision sessions (`decision_json.facts.decision_session`, otherwise `stored_utc`), not the signal's
+market-data date. All counts refer to that decision-day cohort; alert and paper states reflect query time.
+Recorded evidence includes stored setups, risk approvals and every block reason, alert delivery states, actual
+paper entries and stock-selling research shortlist reason counts. Reasons can overlap. Empty counts do not prove
+the engine ran. Scheduling, data eligibility, all setups before deduplication, alert-cap drops (including the
+3-per-bar cap), and possible paper fills show **NOT RECORDED**, with the logging needed; nothing is inferred.
+Research shortlist snapshots are displayed separately from live evaluations. Paper trades need not receive alerts
+and may include signals blocked only by real-book rules. Current strategy labels do not prove historical scheduling.
+
 **Data status** (`/data-status`, and a green / amber / red strip at the top of the main page): one row per data source
 with when it was last updated, its coverage, its status (OK, STALE, MISSING, PARTIAL or INFO), what it blocks, and exactly
 what to do. A STALE, MISSING or PARTIAL source is never shown as OK. Rows dated after today are never used to judge

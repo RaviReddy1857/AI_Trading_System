@@ -162,11 +162,31 @@ DATA_STATUS_HTML = """<!doctype html>
   <label class="mute">Date <input id="rdate" size="11" placeholder="YYYY-MM-DD"></label>
   <label class="mute">Decision <input id="rdec" size="40" placeholder="repo unchanged at 5.25%  (or: scheduled)"></label>
   <button id="rbtn" type="button">Save</button> <span class="mute" id="rres"></span></div>
+ <div class="card"><h2>Daily opportunity funnel</h2>
+  <label>Trading day (IST) <input id="funnel-date" type="date"></label>
+  <button id="funnel-load" type="button">Load funnel</button>
+  <p>Recorded evidence only. NOT RECORDED means missing logging, not zero opportunities.</p>
+  <div id="funnel-result" aria-live="polite"></div></div>
  <div class="card"><h2>How to update</h2><div id="how"></div></div>
 </main>
 <script>
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const label={green:"OK",amber:"needs attention",red:"missing / blocking",grey:"info"};
+const fd=document.getElementById("funnel-date");
+fd.value=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+async function loadFunnel(){
+ const el=document.getElementById('funnel-result'); el.textContent='Loading...';
+ try{
+  const response=await fetch('/api/funnel?date='+encodeURIComponent(fd.value));
+  if(!response.ok)throw new Error('Funnel unavailable: check date (YYYY-MM-DD).');
+  const f=await response.json();
+  el.innerHTML='<p>'+esc(f.basis)+'</p><p>'+esc(f.coverage)+'</p>'+f.strategies.map(s=>
+   '<h3>'+esc(s.strategy_id)+'</h3><table><thead><tr><th>Stage / evidence</th><th>Count</th><th>Details</th></tr></thead><tbody>'+
+   Object.entries({...s.stages,...s.evidence}).map(([k,v])=>'<tr><td>'+esc(k.replaceAll('_',' '))+'</td><td>'+esc(v.count===null?v.status:v.count)+'</td><td>'+esc(v.logging_needed||JSON.stringify(v))+'</td></tr>').join('')+'</tbody></table>').join('');
+ }catch(e){el.textContent=e.message;}
+}
+document.getElementById('funnel-load').onclick=loadFunnel;
+loadFunnel();
 async function load(){
  const s=await (await fetch("/api/data-status")).json();
  document.getElementById("asof").textContent="As of "+s.as_of_ist+" IST";

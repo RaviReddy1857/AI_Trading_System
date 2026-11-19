@@ -2,6 +2,16 @@
 
 ## 1. Purpose and boundary
 
+Daily funnel reporting (`app/funnel.py`): `GET /api/funnel?date=YYYY-MM-DD` and
+`python -m app.funnel --date YYYY-MM-DD [--db PATH]` expose the same read-only aggregation.
+The API holds the store lock and a SQLite savepoint for a consistent snapshot; the CLI opens an existing
+database with `mode=ro` and a read transaction, without Store/Journal/AlertBook constructors or recovery writes.
+Sources: signals (including decision_json), alert_log linked by signal key, paper_trades linked by signal ID,
+and separate stock-selling shortlist snapshots. No schema/configuration changes. Day attribution is the explicit
+decision session, else the persisted storage timestamp in IST. Unknown days are reported, not guessed.
+Stages without durable evaluation records have null counts and NOT RECORDED plus required instrumentation.
+Delivery and paper counts are current states of the chosen decision-day cohort, not historical day-end snapshots.
+
 A single-user, local-first system that watches Indian market data, decides what kind of market day it is,
 runs rule-based strategies suited to that day, sizes each idea against the user's capital and limits,
 and presents ranked signal cards with a reason and a rupee estimate. The user places every order

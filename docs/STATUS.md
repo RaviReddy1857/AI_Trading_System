@@ -2,6 +2,33 @@
 
 Claude updates this file at the end of every phase. It is the memory between sessions: read it first.
 
+## Daily opportunity funnel (2026-11-19)
+
+Built: read-only `app/funnel.py`, `/api/funnel?date=YYYY-MM-DD`, CLI
+`python -m app.funnel --date YYYY-MM-DD [--db PATH]`, and a plain Data status section with an IST date picker.
+Per strategy: stored signal evidence, risk approvals and all block reason counts, signal-linked alert delivery
+states, and actual paper entries. Stock-selling research shortlist snapshots expose recorded reason prefixes
+separately; they are not treated as live evaluations. Counts use explicit decision session or persisted storage
+time in IST, not the signal's market-data date. Delivery/paper states are current for that decision-day cohort.
+
+Known gaps: scheduled symbols, per-evaluation usable-data outcomes, all setups before deduplication/risk failures,
+alert-cap drops (including the 3-per-bar cap), and all possible paper fills are NOT RECORDED with null counts.
+Each report lists the evaluation, selection or fill-eligibility logging needed. No logging or trading logic changed.
+Empty tables do not establish that the engine ran; current catalog labels do not establish historical scheduling.
+Risk reasons overlap, and paper trading can include real-book-only blocked signals without a delivered alert.
+
+Tested: 10 new tests, all database fixtures under tmp_path. Covers IST boundaries, morning swing attribution,
+overlapping block reasons, historical strategy IDs, absent tables/files, more than 500 signals, byte-for-byte
+database non-modification, delivery states, paper entry evidence, research shortlist separation, CLI output,
+date validation, and simulated app startup/API/page response through TestClient (no listening server).
+The sandbox stalls Windows asyncio socket-pair creation; these tests pass outside it using the requested venv.
+Not tested: live broker/Telegram, a real market day's funnel, or visual browser rendering. No ports 8000/8001
+were bound; no secrets were loaded.
+
+Full suite with `D:\Projects\AI_Trading_System\.venv\Scripts\python.exe -m pytest -q`:
+**1353 passed, 2 skipped, 2 warnings in 600.99s (0:10:00)**. Warnings: Starlette/httpx deprecation and the existing
+TestTimeout collection warning. The targeted funnel run also passed: **10 passed, 1 warning in 3.07s**.
+
 ## Summary
 
 **Build order (changed 2026-11-13): 1, 2, 3 done; next 4, 5, 6, then 9 (stock option selling), then 7, 8.**
@@ -9,6 +36,7 @@ Claude updates this file at the end of every phase. It is the memory between ses
 | Phase | Name | State | Tests | Finished |
 |---|---|---|---|---|
 | 1 | Data feed and quality gate | Built; live Breeze run pending | 18 passing | 2026-11-11 |
+| - | Daily opportunity funnel | Read-only API, CLI and Data status section; missing stages explicitly NOT RECORDED; no strategy/risk/alert changes | 1353 passed, 2 skipped (whole suite); 10 new tests | 2026-11-19 |
 | 2 | Market-regime classifier | Built and tested in sim mode; review 1 fixes, review 2 findings 1-3 and review 3 findings 1-2 applied; live history works (user); live subscriptions confirmed in the SDK log, live ticks not yet seen | 184 passing (whole suite) | 2026-11-11 |
 | - | Nifty 50 watchlist (task before phase 3) | Built; 50 of 50 mapped; live history downloaded; 53 live subscriptions not yet seen | 212 passing (whole suite) | 2026-11-12 |
 | 3 | Intraday and swing strategies with backtests | Built and tested; backtests run on real Breeze data (all five lose after costs); costs not yet verified against a contract note | 259 passing (whole suite) | 2026-11-12 |

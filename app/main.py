@@ -346,6 +346,20 @@ def create_app(settings: Settings | None = None, feed=None, db_path: str | None 
     def api_data_status():
         return _status()
 
+    @app.get("/api/funnel")
+    def api_funnel(date: str):
+        from .funnel import parse_date, report, strategy_ids
+        try:
+            day = parse_date(date)
+        except ValueError:
+            raise HTTPException(422, "date must be a valid YYYY-MM-DD")
+        with store._lock:
+            store._db.execute("SAVEPOINT funnel_report")
+            try:
+                return report(store._db, day, strategy_ids(settings))
+            finally:
+                store._db.execute("RELEASE funnel_report")
+
     @app.get("/data-status", response_class=HTMLResponse)
     def data_status_page():
         return DATA_STATUS_HTML
