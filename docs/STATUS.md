@@ -4,30 +4,52 @@ Claude updates this file at the end of every phase. It is the memory between ses
 
 ## Daily opportunity funnel (2026-11-19)
 
-Built: read-only `app/funnel.py`, `/api/funnel?date=YYYY-MM-DD`, CLI
-`python -m app.funnel --date YYYY-MM-DD [--db PATH]`, and a plain Data status section with an IST date picker.
-Per strategy: stored signal evidence, risk approvals and all block reason counts, signal-linked alert delivery
-states, and actual paper entries. Stock-selling research shortlist snapshots expose recorded reason prefixes
-separately; they are not treated as live evaluations. Counts use explicit decision session or persisted storage
-time in IST, not the signal's market-data date. Delivery/paper states are current for that decision-day cohort.
+Built: read-only `/api/funnel?date=YYYY-MM-DD`, `python -m app.funnel --date YYYY-MM-DD [--db PATH]`,
+and an on-demand Data status section. Both entry points use a separate read-only SQLite snapshot; the API
+never acquires the live store lock (file-backed databases required; in-memory apps return 503).
 
-Known gaps: scheduled symbols, per-evaluation usable-data outcomes, all setups before deduplication/risk failures,
-alert-cap drops (including the 3-per-bar cap), and all possible paper fills are NOT RECORDED with null counts.
-Each report lists the evaluation, selection or fill-eligibility logging needed. No logging or trading logic changed.
-Empty tables do not establish that the engine ran; current catalog labels do not establish historical scheduling.
-Risk reasons overlap, and paper trading can include real-book-only blocked signals without a delivered alert.
+Review fixes: candidate signals are selected by a storage/creation timestamp window of the chosen IST day plus
+one adjacent day each side, then attributed with `journal.decision_session`. Only candidate JSON is decoded;
+alerts and paper trades use keyed lookups for that day's cohort. No automatic page-load query. The unindexed
+stored_utc predicate can still scan SQLite history: no index or writer changes were made. Imports with both
+timestamps outside the window are excluded even if their explicit session matches; the response discloses this.
 
-Tested: 10 new tests, all database fixtures under tmp_path. Covers IST boundaries, morning swing attribution,
-overlapping block reasons, historical strategy IDs, absent tables/files, more than 500 signals, byte-for-byte
-database non-modification, delivery states, paper entry evidence, research shortlist separation, CLI output,
-date validation, and simulated app startup/API/page response through TestClient (no listening server).
-The sandbox stalls Windows asyncio socket-pair creation; these tests pass outside it using the requested venv.
-Not tested: live broker/Telegram, a real market day's funnel, or visual browser rendering. No ports 8000/8001
-were bound; no secrets were loaded.
+Alert selection is PARTIAL: stored approved-card suppression reasons and queued NOT_DELIVERED error counts are
+shown; TOP_PER_BAR, DAILY_CAP and expiry before enqueue remain unknown. Paper-fill eligibility is PARTIAL:
+recorded statuses, entries, exit reasons and missing-row counts are split by APPROVED / NO_TRADE signal status.
+This preserves the distinction between real-book risk blocks and paper trades. PENDING is not proof of a
+possible fill; a missing paper row is not proof of ineligibility. Scheduled symbols, usable-data evaluations
+and all pre-deduplication setups remain NOT RECORDED. Required evaluation/selection logging is listed only;
+no new logging, strategy, risk, alert or execution behavior was added.
 
-Full suite with `D:\Projects\AI_Trading_System\.venv\Scripts\python.exe -m pytest -q`:
-**1353 passed, 2 skipped, 2 warnings in 600.99s (0:10:00)**. Warnings: Starlette/httpx deprecation and the existing
-TestTimeout collection warning. The targeted funnel run also passed: **10 passed, 1 warning in 3.07s**.
+Missing logging (explicitly deferred: user confirmed this revision stays read-only):
+- One evaluation row per run/bar, strategy ID/version and symbol: scheduled, evaluated or skipped, with why
+  (no five-minute bar, entry cutoff, session ended, not the first swing bar); usable-data outcome and every
+  gate reason; returned setup count; strategy exceptions, duplicate signal/legs-key losses and risk exceptions.
+- One alert-selection outcome per approved signal: selected, TOP_PER_BAR with rank/effective cap, DAILY_CAP,
+  or expired before enqueue. Stored card outcomes and queued delivery failures do not supply these missing events.
+- Explicit paper eligibility/rejection reasons for signals with no paper row. Existing statuses and exit reasons
+  are reported; no eligibility is inferred from missing rows or from PENDING.
+
+Weekend/holiday, future-date, missing-data and calendar-coverage flags come from the persisted holidays and
+MarketCalendar. Empty strategies are hidden. Malformed JSON is reported with field/record identifiers, never
+raw contents, and does not abort the report. Research shortlist reasons remain separate from live evaluations.
+No merge into main or ui-redesign was attempted; UI merge advice is for that later integration.
+
+Tested: 15 funnel tests, all databases in tmp_path. Includes a populated API response while the live store lock
+is held, WAL writer progress and snapshot isolation, unchanged database/WAL bytes, historical JSON decode cost,
+keyed linked-table query plans, malformed JSON, shared session fallback, holiday/weekend/future dates, paper
+results split by risk status, card suppression and queued failure evidence, boundaries, CLI and page response.
+Targeted result: **15 passed, 1 warning in 4.70s**. Full suite with the requested venv:
+**1358 passed, 2 skipped, 2 warnings in 773.06s (0:12:53)** (`python -m pytest -q`).
+Warnings remain the Starlette/httpx deprecation and TestTimeout collection warning. Tests ran outside the
+sandbox because Windows asyncio socket-pair initialization stalls inside it; no server ports were bound.
+Synthetic temporary-database benchmark (five reads, 3 KB historical decision payloads, one matching signal):
+2,000 historical rows: median 16.03 ms, max 18.12 ms; 20,000: median 90.39 ms, max 104.74 ms. Both decode just
+the one candidate. These local fixture timings confirm remaining scan cost, not a production latency guarantee.
+Not tested: live broker/Telegram, a real market day, visual browser rendering or production-scale latency.
+A future indexed decision-session column would remove the remaining scan/window limitation; it requires a
+separate schema/writer task. The original build's full suite passed 1353 tests with 2 skips and 2 warnings.
 
 ## Summary
 
@@ -35,8 +57,8 @@ TestTimeout collection warning. The targeted funnel run also passed: **10 passed
 
 | Phase | Name | State | Tests | Finished |
 |---|---|---|---|---|
+| - | Daily opportunity funnel | Read-only API/CLI, on-demand page, partial evidence and review fixes; no trading logic changes | 1358 passed, 2 skipped (whole suite); 15 funnel tests | 2026-11-19 |
 | 1 | Data feed and quality gate | Built; live Breeze run pending | 18 passing | 2026-11-11 |
-| - | Daily opportunity funnel | Read-only API, CLI and Data status section; missing stages explicitly NOT RECORDED; no strategy/risk/alert changes | 1353 passed, 2 skipped (whole suite); 10 new tests | 2026-11-19 |
 | 2 | Market-regime classifier | Built and tested in sim mode; review 1 fixes, review 2 findings 1-3 and review 3 findings 1-2 applied; live history works (user); live subscriptions confirmed in the SDK log, live ticks not yet seen | 184 passing (whole suite) | 2026-11-11 |
 | - | Nifty 50 watchlist (task before phase 3) | Built; 50 of 50 mapped; live history downloaded; 53 live subscriptions not yet seen | 212 passing (whole suite) | 2026-11-12 |
 | 3 | Intraday and swing strategies with backtests | Built and tested; backtests run on real Breeze data (all five lose after costs); costs not yet verified against a contract note | 259 passing (whole suite) | 2026-11-12 |

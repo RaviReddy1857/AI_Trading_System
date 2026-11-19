@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
+import sqlite3
 import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -101,7 +103,9 @@ def create_app(settings: Settings | None = None, feed=None, db_path: str | None 
     expected_feed = "breeze" if settings.is_live_feed else "sim"
     if feed.name != expected_feed:
         raise ValueError(f"feed '{feed.name}' does not match feed.mode '{settings.feed.mode}' in config.yaml")
-    store = Store(db_path or settings.db_path(), live=settings.is_live_feed)
+    database_path = db_path or settings.db_path()
+    funnel_database = Path(database_path).resolve() if str(database_path) != ":memory:" else None
+    store = Store(database_path, live=settings.is_live_feed)
     calendar = MarketCalendar()
     manual = ManualData(settings, store, calendar)
     manual.load_all()
@@ -348,17 +352,17 @@ def create_app(settings: Settings | None = None, feed=None, db_path: str | None 
 
     @app.get("/api/funnel")
     def api_funnel(date: str):
-        from .funnel import parse_date, report, strategy_ids
+        from .funnel import parse_date, report_path
         try:
             day = parse_date(date)
         except ValueError:
             raise HTTPException(422, "date must be a valid YYYY-MM-DD")
-        with store._lock:
-            store._db.execute("SAVEPOINT funnel_report")
-            try:
-                return report(store._db, day, strategy_ids(settings))
-            finally:
-                store._db.execute("RELEASE funnel_report")
+        if funnel_database is None:
+            raise HTTPException(503, "Funnel reporting requires a file-backed database")
+        try:
+            return report_path(funnel_database, day)
+        except sqlite3.Error:
+            raise HTTPException(503, "Funnel database temporarily unavailable")
 
     @app.get("/data-status", response_class=HTMLResponse)
     def data_status_page():

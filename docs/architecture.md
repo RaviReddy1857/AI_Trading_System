@@ -2,16 +2,6 @@
 
 ## 1. Purpose and boundary
 
-Daily funnel reporting (`app/funnel.py`): `GET /api/funnel?date=YYYY-MM-DD` and
-`python -m app.funnel --date YYYY-MM-DD [--db PATH]` expose the same read-only aggregation.
-The API holds the store lock and a SQLite savepoint for a consistent snapshot; the CLI opens an existing
-database with `mode=ro` and a read transaction, without Store/Journal/AlertBook constructors or recovery writes.
-Sources: signals (including decision_json), alert_log linked by signal key, paper_trades linked by signal ID,
-and separate stock-selling shortlist snapshots. No schema/configuration changes. Day attribution is the explicit
-decision session, else the persisted storage timestamp in IST. Unknown days are reported, not guessed.
-Stages without durable evaluation records have null counts and NOT RECORDED plus required instrumentation.
-Delivery and paper counts are current states of the chosen decision-day cohort, not historical day-end snapshots.
-
 A single-user, local-first system that watches Indian market data, decides what kind of market day it is,
 runs rule-based strategies suited to that day, sizes each idea against the user's capital and limits,
 and presents ranked signal cards with a reason and a rupee estimate. The user places every order
@@ -116,6 +106,24 @@ until `alerts.telegram_enabled`; signal alerts need the type's switch AND `strat
 Recovery (`app/recovery.py`): heartbeat, feed reconnect, sleep detection, expired login, restart banner.
 
 ## 4. Technology
+
+**Daily funnel reporting (`app/funnel.py`).** `GET /api/funnel?date=YYYY-MM-DD` and
+`python -m app.funnel --date YYYY-MM-DD [--db PATH]` use a separate connection with `mode=ro` and a read
+transaction. The API never acquires the live store lock; an in-memory app returns 503. No schema migrations,
+Store/Journal/AlertBook initialization or recovery writes run in the reporter. The page loads it only on demand.
+Candidates have stored_utc or created_utc within the selected IST day plus one adjacent day on each side;
+`journal.decision_session` then determines inclusion. Imported records with both timestamps outside that window
+are excluded even when their explicit session matches (disclosed in the response). The unindexed stored_utc
+predicate still costs a SQLite scan; decoded JSON is bounded to the candidate window. Alert and paper records
+use primary-key lookups only for the cohort. A future indexed session column would remove this scan and window
+limitation, but would require a separate schema/writer change outside this read-only task.
+Sources: signals/decision_json/card_json, signal-linked alert_log, paper_trades, separate shortlist snapshots,
+and holidays through MarketCalendar. Delivery/paper states are current, not reconstructed day-end states.
+Missing scheduling, data gates and pre-deduplication setups remain NOT RECORDED. Alert selection and paper fill
+eligibility are PARTIAL with stored evidence and explicit missing logging; cap drops are not inferred from
+missing alert rows. Paper results are split by signal risk status because real-book-only blocked signals can
+paper-trade. Empty strategies are hidden, date/calendar/no-data flags are returned, and malformed JSON is listed
+in data_errors without aborting the report. No strategy, risk, alert or paper execution logic changes.
 
 | Layer | Choice | Reason |
 |---|---|---|

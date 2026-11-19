@@ -69,18 +69,27 @@ Paste data on the dashboard ("Paste FII/DII figures, events or holidays"), or ed
 - The import route only accepts JSON (`{"text": "<csv>"}`) sent from this machine (127.0.0.1 or localhost), so other websites cannot post to it.
 
 ### Data status page, inbox importers and the one-time external import
-**Daily opportunity funnel:** the Data status page includes a date picker and a plain per-strategy evidence report.
+**Daily opportunity funnel:** choose a date and press **Load funnel** on Data status; it does not run on page load.
 Use `GET /api/funnel?date=2026-11-19` or `python -m app.funnel --date 2026-11-19` (JSON).
-The CLI reads the configured feed database in SQLite read-only mode; `--db PATH` selects another existing database.
+Both API and CLI use a separate SQLite read-only connection, without the live store lock. The CLI reads the
+configured feed database; `--db PATH` selects another existing database. In-memory apps return 503 for this route.
 It does not start feeds, load secrets, migrate tables, or change strategy, risk or alert rules.
 Days are IST decision sessions (`decision_json.facts.decision_session`, otherwise `stored_utc`), not the signal's
-market-data date. All counts refer to that decision-day cohort; alert and paper states reflect query time.
+market-data date, using the journal's shared session rule. Queries select candidates whose storage or creation
+timestamp lies within that IST day plus one adjacent day on each side, then apply the session rule. Imports with
+both timestamps outside this window are excluded even if their explicit session matches; the API states this limit.
+The unindexed storage-time predicate can still scan SQLite history, but only candidate JSON is decoded and only
+matching alert/paper keys are read. No indexes or logging were added. All counts refer to that decision-day cohort;
+alert and paper states reflect query time. Non-trading dates, future dates, unverified holiday coverage and no-data
+days are flagged. Only strategies with evidence are shown; malformed JSON is reported without failing the report.
 Recorded evidence includes stored setups, risk approvals and every block reason, alert delivery states, actual
 paper entries and stock-selling research shortlist reason counts. Reasons can overlap. Empty counts do not prove
-the engine ran. Scheduling, data eligibility, all setups before deduplication, alert-cap drops (including the
-3-per-bar cap), and possible paper fills show **NOT RECORDED**, with the logging needed; nothing is inferred.
+the engine ran. Scheduling, data eligibility and all setups before deduplication remain **NOT RECORDED**.
+Alert-selection and possible-paper-fill stages are **PARTIAL**: stored card suppression reasons, queued delivery
+failures, paper statuses and exit reasons are shown. Actual cap drops (including the 3-per-bar cap) and eligibility
+of signals without paper rows remain unknown. Each stage lists the missing logging; pending is not a possible fill.
 Research shortlist snapshots are displayed separately from live evaluations. Paper trades need not receive alerts
-and may include signals blocked only by real-book rules. Current strategy labels do not prove historical scheduling.
+and may include signals blocked only by real-book rules. Paper results are split by APPROVED / NO_TRADE signal status.
 
 **Data status** (`/data-status`, and a green / amber / red strip at the top of the main page): one row per data source
 with when it was last updated, its coverage, its status (OK, STALE, MISSING, PARTIAL or INFO), what it blocks, and exactly

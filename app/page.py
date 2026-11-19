@@ -166,7 +166,7 @@ DATA_STATUS_HTML = """<!doctype html>
   <label>Trading day (IST) <input id="funnel-date" type="date"></label>
   <button id="funnel-load" type="button">Load funnel</button>
   <p>Recorded evidence only. NOT RECORDED means missing logging, not zero opportunities.</p>
-  <div id="funnel-result" aria-live="polite"></div></div>
+  <div id="funnel-result" aria-live="polite">Choose a date and press Load funnel.</div></div>
  <div class="card"><h2>How to update</h2><div id="how"></div></div>
 </main>
 <script>
@@ -180,13 +180,12 @@ async function loadFunnel(){
   const response=await fetch('/api/funnel?date='+encodeURIComponent(fd.value));
   if(!response.ok)throw new Error('Funnel unavailable: check date (YYYY-MM-DD).');
   const f=await response.json();
-  el.innerHTML='<p>'+esc(f.basis)+'</p><p>'+esc(f.coverage)+'</p>'+f.strategies.map(s=>
+  el.innerHTML='<p>'+esc(f.message)+'</p>'+(f.data_errors.length?'<p>Data errors: '+esc(JSON.stringify(f.data_errors))+'</p>':'')+'<p>'+esc(f.basis)+'</p><p>'+esc(f.coverage)+'</p>'+f.strategies.map(s=>
    '<h3>'+esc(s.strategy_id)+'</h3><table><thead><tr><th>Stage / evidence</th><th>Count</th><th>Details</th></tr></thead><tbody>'+
-   Object.entries({...s.stages,...s.evidence}).map(([k,v])=>'<tr><td>'+esc(k.replaceAll('_',' '))+'</td><td>'+esc(v.count===null?v.status:v.count)+'</td><td>'+esc(v.logging_needed||JSON.stringify(v))+'</td></tr>').join('')+'</tbody></table>').join('');
+   Object.entries({...s.stages,...s.evidence}).map(([k,v])=>'<tr><td>'+esc(k.replaceAll('_',' '))+'</td><td>'+esc(v.count===null?v.status:v.count)+'</td><td>'+esc(JSON.stringify(v))+'</td></tr>').join('')+'</tbody></table>').join('');
  }catch(e){el.textContent=e.message;}
 }
 document.getElementById('funnel-load').onclick=loadFunnel;
-loadFunnel();
 async function load(){
  const s=await (await fetch("/api/data-status")).json();
  document.getElementById("asof").textContent="As of "+s.as_of_ist+" IST";
