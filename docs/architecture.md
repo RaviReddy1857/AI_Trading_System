@@ -111,12 +111,11 @@ Recovery (`app/recovery.py`): heartbeat, feed reconnect, sleep detection, expire
 `python -m app.funnel --date YYYY-MM-DD [--db PATH]` use a separate connection with `mode=ro` and a read
 transaction. The API never acquires the live store lock; an in-memory app returns 503. No schema migrations,
 Store/Journal/AlertBook initialization or recovery writes run in the reporter. The page loads it only on demand.
-Candidates have stored_utc or created_utc within the selected IST day plus one adjacent day on each side;
-`journal.decision_session` then determines inclusion. Imported records with both timestamps outside that window
-are excluded even when their explicit session matches (disclosed in the response). The unindexed stored_utc
-predicate still costs a SQLite scan; decoded JSON is bounded to the candidate window. Alert and paper records
-use primary-key lookups only for the cohort. A future indexed session column would remove this scan and window
-limitation, but would require a separate schema/writer change outside this read-only task.
+Candidates use only the existing `signals_created` index on `created_utc`: from midnight IST ten calendar days
+before the selected day (inclusive) to midnight IST two days after it (exclusive, the end of the next day).
+`journal.decision_session` then determines inclusion, retaining prior-close signals across weekends and holidays.
+There is no stored_utc range predicate or full-history candidate scan. Only candidate JSON is decoded;
+alert and paper records use primary-key lookups for the cohort. No schema or writer changes are needed.
 Sources: signals/decision_json/card_json, signal-linked alert_log, paper_trades, separate shortlist snapshots,
 and holidays through MarketCalendar. Delivery/paper states are current, not reconstructed day-end states.
 Missing scheduling, data gates and pre-deduplication setups remain NOT RECORDED. Alert selection and paper fill

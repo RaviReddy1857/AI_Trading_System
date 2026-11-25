@@ -52,10 +52,9 @@ def report(db: sqlite3.Connection, day: date, *, today: date | None = None) -> d
         return [dict(zip(names, r)) for r in cur]
 
     start = datetime.combine(day, datetime.min.time(), IST).astimezone(timezone.utc)
-    # Adjacent days cover delayed storage and morning signals built on the prior close.
-    lower, upper = (start - timedelta(days=1)).isoformat(), (start + timedelta(days=2)).isoformat()
-    signals = rows("signals", "(stored_utc >= ? AND stored_utc < ?) OR (created_utc >= ? AND created_utc < ?)",
-                   (lower, upper, lower, upper),
+    # Use the existing created-time index; ten calendar days cover prior-close signals across holidays.
+    lower, upper = (start - timedelta(days=10)).isoformat(), (start + timedelta(days=2)).isoformat()
+    signals = rows("signals", "created_utc >= ? AND created_utc < ?", (lower, upper),
                    "signal_id, strategy_id, status, stored_utc, decision_json, card_json")
     shortlist = rows("shortlist", "session_date=?", (day.isoformat(),))
     grouped = {}
@@ -203,9 +202,9 @@ def report(db: sqlite3.Connection, day: date, *, today: date | None = None) -> d
             "basis": "Decision-day cohort: decision_json.facts.decision_session, otherwise stored_utc in IST. "
                      "Counts are signal records, except where stated. Delivery and paper states are current, "
                      "not reconstructed at day end. Only strategies with recorded evidence are shown.",
-            "coverage": "Recorded evidence only. Candidates have stored_utc or created_utc inside the selected "
-                        "IST day plus one adjacent day on each side. Imported records with both timestamps outside "
-                        "that window are not included, even if their explicit decision session matches. "
+            "coverage": "Recorded evidence only. Candidates are selected by indexed created_utc from ten calendar "
+                        "days before the selected IST day through the end of the next day, then attributed "
+                        "with journal.decision_session. "
                         "Paper trading does not require alert delivery and can include NO_TRADE signals blocked "
                         "only by real-book rules; paper outcomes are split by signal risk status. Block reasons may overlap.",
             "signals_with_unrecorded_day": unassigned, "strategies": strategies}

@@ -8,11 +8,13 @@ Built: read-only `/api/funnel?date=YYYY-MM-DD`, `python -m app.funnel --date YYY
 and an on-demand Data status section. Both entry points use a separate read-only SQLite snapshot; the API
 never acquires the live store lock (file-backed databases required; in-memory apps return 503).
 
-Review fixes: candidate signals are selected by a storage/creation timestamp window of the chosen IST day plus
-one adjacent day each side, then attributed with `journal.decision_session`. Only candidate JSON is decoded;
-alerts and paper trades use keyed lookups for that day's cohort. No automatic page-load query. The unindexed
-stored_utc predicate can still scan SQLite history: no index or writer changes were made. Imports with both
-timestamps outside the window are excluded even if their explicit session matches; the response discloses this.
+Optional query fix (2026-11-25): candidate signals use only the existing created_utc index, from midnight IST
+ten calendar days before the chosen day through the end of the next day (exclusive midnight two days after).
+Attribution still uses `journal.decision_session`; prior-close signals across weekends and holidays remain
+included. Only candidate JSON is decoded; alerts and paper trades use keyed lookups for that day's cohort.
+No automatic page-load query, unindexed storage-time predicate, schema or writer changes.
+Added Friday-close -> Monday-session and weekday-holiday regressions, exact window boundaries, and an EXPLAIN
+check of the report's actual signal query to verify use of signals_created. Both requested test runs passed.
 
 Alert selection is PARTIAL: stored approved-card suppression reasons and queued NOT_DELIVERED error counts are
 shown; TOP_PER_BAR, DAILY_CAP and expiry before enqueue remain unknown. Paper-fill eligibility is PARTIAL:
@@ -36,20 +38,17 @@ MarketCalendar. Empty strategies are hidden. Malformed JSON is reported with fie
 raw contents, and does not abort the report. Research shortlist reasons remain separate from live evaluations.
 No merge into main or ui-redesign was attempted; UI merge advice is for that later integration.
 
-Tested: 15 funnel tests, all databases in tmp_path. Includes a populated API response while the live store lock
+Tested: 18 funnel tests, all databases in tmp_path. Includes a populated API response while the live store lock
 is held, WAL writer progress and snapshot isolation, unchanged database/WAL bytes, historical JSON decode cost,
 keyed linked-table query plans, malformed JSON, shared session fallback, holiday/weekend/future dates, paper
 results split by risk status, card suppression and queued failure evidence, boundaries, CLI and page response.
-Targeted result: **15 passed, 1 warning in 4.70s**. Full suite with the requested venv:
-**1358 passed, 2 skipped, 2 warnings in 773.06s (0:12:53)** (`python -m pytest -q`).
+Targeted funnel and safety result (`tests/test_funnel.py tests/test_safety.py`):
+**22 passed, 1 skipped, 1 warning in 18.72s**. Full suite with the requested venv:
+**1361 passed, 2 skipped, 2 warnings in 444.70s (0:07:24)** (`python -m pytest -q`).
 Warnings remain the Starlette/httpx deprecation and TestTimeout collection warning. Tests ran outside the
 sandbox because Windows asyncio socket-pair initialization stalls inside it; no server ports were bound.
-Synthetic temporary-database benchmark (five reads, 3 KB historical decision payloads, one matching signal):
-2,000 historical rows: median 16.03 ms, max 18.12 ms; 20,000: median 90.39 ms, max 104.74 ms. Both decode just
-the one candidate. These local fixture timings confirm remaining scan cost, not a production latency guarantee.
 Not tested: live broker/Telegram, a real market day, visual browser rendering or production-scale latency.
-A future indexed decision-session column would remove the remaining scan/window limitation; it requires a
-separate schema/writer task. The original build's full suite passed 1353 tests with 2 skips and 2 warnings.
+The original build's full suite passed 1353 tests with 2 skips and 2 warnings.
 
 ## Summary
 
@@ -57,7 +56,7 @@ separate schema/writer task. The original build's full suite passed 1353 tests w
 
 | Phase | Name | State | Tests | Finished |
 |---|---|---|---|---|
-| - | Daily opportunity funnel | Read-only API/CLI, on-demand page, partial evidence and review fixes; no trading logic changes | 1358 passed, 2 skipped (whole suite); 15 funnel tests | 2026-11-19 |
+| - | Daily opportunity funnel | Read-only API/CLI, indexed creation-time query, on-demand page and partial evidence; no trading logic changes | 1361 passed, 2 skipped (whole suite); 18 funnel tests | 2026-11-25 |
 | 1 | Data feed and quality gate | Built; live Breeze run pending | 18 passing | 2026-11-11 |
 | 2 | Market-regime classifier | Built and tested in sim mode; review 1 fixes, review 2 findings 1-3 and review 3 findings 1-2 applied; live history works (user); live subscriptions confirmed in the SDK log, live ticks not yet seen | 184 passing (whole suite) | 2026-11-11 |
 | - | Nifty 50 watchlist (task before phase 3) | Built; 50 of 50 mapped; live history downloaded; 53 live subscriptions not yet seen | 212 passing (whole suite) | 2026-11-12 |

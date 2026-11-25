@@ -75,11 +75,10 @@ Both API and CLI use a separate SQLite read-only connection, without the live st
 configured feed database; `--db PATH` selects another existing database. In-memory apps return 503 for this route.
 It does not start feeds, load secrets, migrate tables, or change strategy, risk or alert rules.
 Days are IST decision sessions (`decision_json.facts.decision_session`, otherwise `stored_utc`), not the signal's
-market-data date, using the journal's shared session rule. Queries select candidates whose storage or creation
-timestamp lies within that IST day plus one adjacent day on each side, then apply the session rule. Imports with
-both timestamps outside this window are excluded even if their explicit session matches; the API states this limit.
-The unindexed storage-time predicate can still scan SQLite history, but only candidate JSON is decoded and only
-matching alert/paper keys are read. No indexes or logging were added. All counts refer to that decision-day cohort;
+market-data date, using the journal's shared session rule. Queries use the existing `created_utc` index from
+10 calendar days before the selected IST day through the end of the next day, then apply that session rule.
+This includes prior-close signals across weekends and holidays. Only candidate JSON is decoded and matching
+alert/paper keys are read. No indexes or logging were added. All counts refer to that decision-day cohort;
 alert and paper states reflect query time. Non-trading dates, future dates, unverified holiday coverage and no-data
 days are flagged. Only strategies with evidence are shown; malformed JSON is reported without failing the report.
 Recorded evidence includes stored setups, risk approvals and every block reason, alert delivery states, actual

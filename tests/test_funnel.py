@@ -228,11 +228,50 @@ def test_history_is_not_deserialized_and_linked_lookups_use_keys(database, monke
     result = report_path(database, date(2026, 11, 19))
     assert result["query_window"]["candidate_signals"] == 1
     assert len(decoded) == 2 and max(decoded) < 100
-    assert "both timestamps outside" in result["coverage"]
+    assert "indexed created_utc" in result["coverage"]
     with sqlite3.connect(database) as db:
         for sql in ["SELECT status FROM alert_log WHERE key=?", "SELECT status FROM paper_trades WHERE signal_id=?"]:
             plan = db.execute("EXPLAIN QUERY PLAN " + sql, ("today",)).fetchall()
             assert any("SEARCH" in row[3] and "INDEX" in row[3] for row in plan)
+
+
+@pytest.mark.parametrize("session,holiday", [("2026-11-16", "2026-11-14"), ("2026-11-17", "2026-11-16")])
+def test_friday_close_attributed_to_next_session_across_holiday(database, session, holiday):
+    # Friday -> Monday with a weekend holiday; also Friday -> Tuesday with Monday closed.
+    # Holidays here are synthetic fixtures, not claims about the exchange's actual calendar.
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE holidays (date TEXT PRIMARY KEY, note TEXT)")
+        db.execute("INSERT INTO holidays VALUES (?,?)", (holiday, "Fixture holiday"))
+        signal(db, "explicit", created="2026-11-13T10:05:00+00:00", stored="2026-11-18T04:00:00+00:00",
+               facts={"decision_session": session})
+        signal(db, "storage-fallback", created="2026-11-13T10:05:00+00:00", stored=session + "T04:00:00+00:00")
+    result = report_path(database, date.fromisoformat(session))
+    assert result["trading_day"]
+    assert result["query_window"]["candidate_signals"] == 2
+    assert strategy(result)["stages"]["risk_approved"]["count"] == 2
+    assert not report_path(database, date.fromisoformat(holiday))["trading_day"]
+    assert report_path(database, date(2026, 11, 13))["no_data"]
+
+
+def test_created_window_boundaries_and_actual_query_uses_index(database):
+    from app.funnel import report
+    with sqlite3.connect(database) as db:
+        for key, created in [("before", "2026-11-08T18:29:59+00:00"),
+                             ("lower", "2026-11-08T18:30:00+00:00"),
+                             ("last", "2026-11-20T18:29:59+00:00"),
+                             ("upper", "2026-11-20T18:30:00+00:00")]:
+            signal(db, key, created=created, facts={"decision_session": "2026-11-19"})
+        queries = []
+        db.set_trace_callback(queries.append)
+        result = report(db, date(2026, 11, 19))
+        db.set_trace_callback(None)
+        query = next(q for q in queries if q.startswith("SELECT signal_id, strategy_id"))
+        plan = db.execute("EXPLAIN QUERY PLAN " + query).fetchall()
+    assert "stored_utc >=" not in query
+    assert any("SEARCH signals USING INDEX signals_created" in row[3] for row in plan)
+    assert result["query_window"] == {"from_utc": "2026-11-08T18:30:00+00:00",
+                                      "until_utc_exclusive": "2026-11-20T18:30:00+00:00", "candidate_signals": 2}
+    assert strategy(result)["stages"]["risk_approved"]["count"] == 2
 
 
 def test_wal_snapshot_and_no_database_or_wal_writes(database):
