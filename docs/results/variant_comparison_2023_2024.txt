@@ -1,0 +1,52 @@
+pre-registered comparison of variants A-D against the no-filter baseline, 2023-2024 (pre-registration 6fa73df)
+period 2023-01-02 .. 2024-12-31 (491 sessions); holdout from 2026-06-08 untouched; capital Rs 1,000,000; intraday execution, exit policy stop; 30 stocks
+data-quality exclusions (no entries): ETERNAL 2023
+
+          trades   win%      net Rs   /trade   costs Rs  DD closed    PF open  net incl open  DD incl open incompl  flags
+baseline     112   57.1     -53,646     -479     16,813     54,957  0.52    9        -53,962        53,962  75/38.3%  
+A             36   69.4       7,930      220      9,505     16,663  1.24    1          6,470        16,446  31/45.6%  INCOMPLETE
+B             29   51.7     -25,141     -867      4,808     28,957  0.39    3        -24,737        28,223  21/39.6%  LOW SAMPLE
+C             24   45.8     -27,311   -1,138      3,866     31,126  0.28    2        -27,287        30,772  18/40.9%  LOW SAMPLE
+D             38   65.8       4,257      112      9,865     20,039  1.12    1          2,797        19,822  31/44.3%  INCOMPLETE
+
+per year (by entry year): trades / win% / net Rs closed / net incl open / DD closed / PF
+  baseline 2023: 35 / 45.7 / -30,097 / -30,097 / 30,288 / 0.34   2024: 77 / 62.3 / -23,548 / -23,864 / 27,578 / 0.64
+  A        2023: 8 / 87.5 / 14,849 / 14,849 / 2,555 / 6.81 LOW SAMPLE   2024: 28 / 64.3 / -6,919 / -8,379 / 16,663 / 0.77 LOW SAMPLE
+  B        2023: 10 / 40.0 / -13,956 / -13,956 / 17,772 / 0.26 LOW SAMPLE   2024: 19 / 57.9 / -11,185 / -10,781 / 13,310 / 0.50 LOW SAMPLE
+  C        2023: 9 / 44.4 / -10,874 / -10,874 / 14,690 / 0.31 LOW SAMPLE   2024: 15 / 46.7 / -16,437 / -16,412 / 16,595 / 0.26 LOW SAMPLE
+  D        2023: 8 / 87.5 / 14,849 / 14,849 / 2,555 / 6.81 LOW SAMPLE   2024: 30 / 60.0 / -10,592 / -12,052 / 20,039 / 0.69
+
+without the single best expiry cycle: removed expiry (its net) -> trades / net closed / net incl open / PF
+  baseline 2024-08-29 (2,014, 14 trades) -> 98 / -55,660 / -55,976 / 0.46
+  A        2023-12-28 (8,856, 3 trades) -> 33 / -926 / -2,386 / 0.97
+  B        2024-08-29 (4,617, 5 trades) -> 24 / -29,758 / -29,354 / 0.28 LOW SAMPLE
+  C        2024-08-29 (1,941, 3 trades) -> 21 / -29,251 / -29,227 / 0.23 LOW SAMPLE
+  D        2023-12-28 (8,856, 3 trades) -> 35 / -4,599 / -6,059 / 0.87
+
+blocked signals / exits:
+  baseline blocked {'EXCLUDED_STOCK_YEAR': 24, 'ILLIQUID': 828, 'NO_CONFIRMED_LEVEL': 104, 'NO_CREDIT': 1, 'NO_STRIKE': 185, 'UNHEDGED_SHORT': 88, 'ZERO_SIZE': 3}
+           exits {'OPEN_AT_CUTOFF': 9, 'STOP': 46, 'TARGET': 66}; valuation unknown at cutoff 0; contracts wanted but not stored 0
+  A        blocked {'CORRELATED_LIMIT': 9, 'CREDIT_TOO_SMALL': 55, 'DOWNTREND_BLOCK': 56, 'ILLIQUID': 524, 'MARKET_WEAK': 22, 'NO_STRIKE': 16, 'UNHEDGED_SHORT': 19, 'UPTREND_BLOCK': 170, 'ZERO_SIZE': 11}
+           exits {'OPEN_AT_CUTOFF': 1, 'STOP': 9, 'TARGET': 25, 'TIME': 2}; valuation unknown at cutoff 0; contracts wanted but not stored 9 (5minute M&M 2024-05-30 1980.0 PE; 5minute TATASTEEL 2024-05-30 156.0 PE; daily ADANIPORTS 2024-01-25 970.0 PE; daily ADANIPORTS 2024-01-25 980.0 PE; daily ADANIPORTS 2024-01-25 990.0 PE; daily M&M 2024-05-30 2000.0 PE)
+  B        blocked {'CREDIT_TOO_SMALL': 37, 'DOWNTREND_BLOCK': 227, 'EXCLUDED_STOCK_YEAR': 24, 'ILLIQUID': 405, 'NO_CREDIT': 1, 'NO_STRIKE': 76, 'UNHEDGED_SHORT': 40, 'UPTREND_BLOCK': 572, 'ZERO_SIZE': 2}
+           exits {'OPEN_AT_CUTOFF': 3, 'STOP': 14, 'TARGET': 15}; valuation unknown at cutoff 0; contracts wanted but not stored 0
+  C        blocked {'CORRELATED_LIMIT': 10, 'CREDIT_TOO_SMALL': 37, 'DOWNTREND_BLOCK': 227, 'EXCLUDED_STOCK_YEAR': 24, 'ILLIQUID': 405, 'NO_CREDIT': 1, 'NO_STRIKE': 76, 'UNHEDGED_SHORT': 40, 'UPTREND_BLOCK': 572, 'ZERO_SIZE': 2}
+           exits {'OPEN_AT_CUTOFF': 2, 'STOP': 13, 'TARGET': 11}; valuation unknown at cutoff 0; contracts wanted but not stored 0
+  D        blocked {'CORRELATED_LIMIT': 9, 'CREDIT_TOO_SMALL': 57, 'DOWNTREND_BLOCK': 56, 'ILLIQUID': 541, 'NO_CREDIT': 1, 'NO_STRIKE': 16, 'UNHEDGED_SHORT': 19, 'UPTREND_BLOCK': 170, 'ZERO_SIZE': 11}
+           exits {'OPEN_AT_CUTOFF': 1, 'STOP': 11, 'TARGET': 25, 'TIME': 2}; valuation unknown at cutoff 0; contracts wanted but not stored 9
+  portfolio gate A: {'checks': 83, 'refused': {'CORRELATED_LIMIT': 9}, 'group_size_of_proposed_positions': {'1': 68, '2': 6}}
+  portfolio gate C: {'checks': 56, 'refused': {'CORRELATED_LIMIT': 10}, 'group_size_of_proposed_positions': {'1': 38, '2': 8, '3': 6}}
+  portfolio gate D: {'checks': 85, 'refused': {'CORRELATED_LIMIT': 9}, 'group_size_of_proposed_positions': {'1': 70, '2': 6}}
+  SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign - baseline: trades 176, net incl open -7,152, DD incl open 27,087, still excluded 10
+  SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign - A: trades 64, net incl open 24,750, DD incl open 16,968, still excluded 0
+  SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign - B: trades 47, net incl open -8,600, DD incl open 20,805, still excluded 2
+  SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign - C: trades 39, net incl open -14,739, DD incl open 19,460, still excluded 2
+  SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign - D: trades 66, net incl open 21,077, DD incl open 20,344, still excluded 0
+
+decision rule (pre-registered): net incl open > baseline, DD incl open < baseline, >= 50 closed trades; preference B, C, D, A
+  B: net above True, DD below True, >= 50 trades False -> does not qualify
+  C: net above True, DD below True, >= 50 trades False -> does not qualify
+  D: net above True, DD below True, >= 50 trades False -> does not qualify
+  A: net above True, DD below True, >= 50 trades False -> does not qualify
+VERDICT: no variant qualifies: no variant is preferred and nothing is changed
+runtime (s): {'baseline': 24.2, 'A': 125.2, 'B': 11.5, 'C': 12.4, 'D': 57.3, 'total': 377.3}

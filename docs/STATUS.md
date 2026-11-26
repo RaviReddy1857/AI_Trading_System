@@ -1335,6 +1335,112 @@ the user on 2026-11-15 before this commit.
   data-incomplete, the sensitivity run is reported too; the decision uses the main run.
 - Adopting the preferred variant as the strategy is a change of the specification and needs the user's approval.
 
+## Phase 9 RESULT of the pre-registered comparison of variants A-D, 2023-2024 (run 2026-11-26)
+
+Run exactly as pre-registered in 6fa73df. No rule, default, variant, stock, period, cost or capital was changed, added
+or tuned. Holdout (from 2026-06-08) untouched; nothing after the last 2024 session was used (every entry, exit and mark
+checked inside 2023-01-02 .. 2024-12-31 by the runner).
+
+**How it was run.**
+- `python -m app.options.variant_comparison --db <snapshot> --out <dir>` (new, `app/options/variant_comparison.py`).
+  It reads a **copy** of the live database made with SQLite's backup API from a `mode=ro` connection. The live file was
+  never opened for writing, the live app (port 8000) was not stopped, and it kept answering in about 3 ms during the run.
+  Run time is 6-8 minutes at normal priority. Config: `config.yaml` only, without `config.local.yaml`. The
+  `stock_option_selling`, costs and backtest sections are identical to 6fa73df except for the added `after_close` and
+  `settlement` sections, which the backtest does not read for these rules.
+- Data: `data/option_download_status.json` shows 2023 and 2024 complete for all 30 priority stocks (checked first).
+  Data-quality exclusion (rule dq-2026-11-15-amended): ETERNAL 2023 (no entries, every variant and the baseline alike).
+- Execution: synchronized 5-minute bars, exit policy stop, brokerage, taxes and slippage, entry at the bar after the
+  signal. Capital Rs 10,00,000, whole lots. The event check is not available historically, so it applies to no variant.
+- B = baseline + `baseline_rules = trend_block, min_credit` (DOWNTREND_BLOCK on puts, UPTREND_BLOCK on calls). C = B
+  with every baseline stream side by side under the PortfolioGate. D = strategy with `market_block` off. A = strategy.
+  The baseline and B run without portfolio limits; A, C and D run with them.
+- Deterministic: two full runs gave identical trades for every row.
+- Outputs: `docs/results/variant_comparison_2023_2024.txt`, `.json`, `_trades.json`.
+
+**Results (main run).** Trades, win rate, net, per trade, costs and PF are for closed trades. "DD closed" is the drawdown
+of closed trades in exit order. The decision figures (net incl. open, DD incl. open) include positions open at the
+cutoff, marked at the last 2024 session after estimated closing costs. "Incomplete" is data-incomplete campaigns left
+out (count / share).
+
+| | trades | win % | net Rs | per trade Rs | costs Rs | DD closed Rs | PF | open at cutoff | net incl. open Rs | DD incl. open Rs | incomplete | flags |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | 112 | 57.1 | -53,646 | -479 | 16,813 | 54,957 | 0.52 | 9 | -53,962 | 53,962 | 75 / 38.3% | |
+| A | 36 | 69.4 | +7,930 | +220 | 9,505 | 16,663 | 1.24 | 1 | +6,470 | 16,446 | 31 / 45.6% | LOW SAMPLE, INCOMPLETE (6 contracts) |
+| B | 29 | 51.7 | -25,141 | -867 | 4,808 | 28,957 | 0.39 | 3 | -24,737 | 28,223 | 21 / 39.6% | LOW SAMPLE |
+| C | 24 | 45.8 | -27,311 | -1,138 | 3,866 | 31,126 | 0.28 | 2 | -27,287 | 30,772 | 18 / 40.9% | LOW SAMPLE |
+| D | 38 | 65.8 | +4,257 | +112 | 9,865 | 20,039 | 1.12 | 1 | +2,797 | 19,822 | 31 / 44.3% | LOW SAMPLE, INCOMPLETE (same 6 contracts) |
+
+LOW SAMPLE means fewer than 30 closed trades (`backtest.min_trades`). A and D have 36 and 38 closed trades, which is
+above 30 but below the 50 the decision rule needs.
+
+**Per year** (by entry year; closed trades / win % / net Rs / PF):
+
+| | 2023 | 2024 |
+|---|---|---|
+| baseline | 35 / 45.7 / -30,097 / 0.34 | 77 / 62.3 / -23,548 / 0.64 (incl. open -23,864) |
+| A | 8 / 87.5 / +14,849 / 6.81 LOW SAMPLE | 28 / 64.3 / -6,919 / 0.77 LOW SAMPLE (incl. open -8,379) |
+| B | 10 / 40.0 / -13,956 / 0.26 LOW SAMPLE | 19 / 57.9 / -11,185 / 0.50 LOW SAMPLE (incl. open -10,781) |
+| C | 9 / 44.4 / -10,874 / 0.31 LOW SAMPLE | 15 / 46.7 / -16,437 / 0.26 LOW SAMPLE (incl. open -16,412) |
+| D | 8 / 87.5 / +14,849 / 6.81 LOW SAMPLE | 30 / 60.0 / -10,592 / 0.69 (incl. open -12,052) |
+
+**Without the single best expiry cycle.** The expiry whose trades, including open marks, have the highest net is removed:
+
+| | removed expiry (its net, trades) | closed trades | net Rs | net incl. open Rs | PF |
+|---|---|---|---|---|---|
+| baseline | 2024-08-29 (+2,014, 14) | 98 | -55,660 | -55,976 | 0.46 |
+| A | 2023-12-28 (+8,856, 3) | 33 | -926 | -2,386 | 0.97 |
+| B | 2024-08-29 (+4,617, 5) | 24 | -29,758 | -29,354 | 0.28 LOW SAMPLE |
+| C | 2024-08-29 (+1,941, 3) | 21 | -29,251 | -29,227 | 0.23 LOW SAMPLE |
+| D | 2023-12-28 (+8,856, 3) | 35 | -4,599 | -6,059 | 0.87 |
+
+**Incomplete and excluded counts.**
+- Data-incomplete campaigns are above 30% for every row (38-46%), so the pre-registered sensitivity run is reported
+  below. The decision uses the main run.
+- A and D asked for 6 contracts that are not stored: 5-minute M&M 2024-05-30 1980 PE and TATASTEEL 2024-05-30 156 PE;
+  daily ADANIPORTS 2024-01-25 970/980/990 PE and M&M 2024-05-30 2000 PE. These are portfolio-gated paths that the
+  download pass does not replay (issue 73). The baseline, B and C wanted nothing missing. No open position was left
+  without a valuation at the cutoff.
+- Portfolio gate refusals (CORRELATED_LIMIT): A 9 of 83 checks, C 10 of 56, D 9 of 85.
+
+**Sensitivity (NOT the primary result).** A session of an open spread without a synchronized bar is judged on the legs'
+daily closes instead of excluding the campaign. Each variant runs with its own definition; A, C and D keep the
+portfolio gate.
+
+| | trades | net incl. open Rs | DD incl. open Rs | still excluded |
+|---|---|---|---|---|
+| baseline | 176 | -7,152 | 27,087 | 10 |
+| A | 64 | +24,750 | 16,968 | 0 |
+| B | 47 | -8,600 | 20,805 | 2 |
+| C | 39 | -14,739 | 19,460 | 2 |
+| D | 66 | +21,077 | 20,344 | 0 |
+
+**Decision (pre-registered rule, main run).** A variant qualifies only if it has net incl. open above the baseline's,
+DD incl. open below the baseline's, and at least 50 closed trades.
+
+| | net above baseline | DD below baseline | >= 50 closed trades | qualifies |
+|---|---|---|---|---|
+| B | yes | yes | no (29) | no |
+| C | yes | yes | no (24) | no |
+| D | yes | yes | no (38) | no |
+| A | yes | yes | no (36) | no |
+
+**VERDICT: no variant qualifies. No variant is preferred and nothing is changed.**
+
+- Every variant beat the baseline on net and drawdown. None reached 50 closed trades, so the rule fails on trade count.
+- In the sensitivity run, A (64 trades) and D (66 trades) would pass all three conditions. By the pre-registration,
+  this does not change the decision.
+- A and D lose money in 2024 and without their best cycle (2023-12-28).
+
+**Tested.** `tests/test_variant_comparison.py` (14 tests): the decision rule's three conditions and the B, C, D, A
+preference; the measures (open positions kept out of the counts and inside the equity figures); best-cycle removal and
+ties; the per-year split; the period check; the wiring of each variant (streams, baseline rules, market block, portfolio
+gate, stop policy, intraday execution) on simulated data; B never takes a trade the baseline did not take; and the
+runner refuses the live database file.
+
+**Not tested.** The runner's `main` end to end, except on the real snapshot run above. Whether the 6 missing contracts
+would change A's or D's trades (they are not downloaded; nothing was fetched for this run).
+
 ## Phase 9 review fixes (Codex re-review of 782e870), 2026-11-15
 
 Correctness fixes, not tuning: no variant definition (pre-registration 6fa73df) and no default changed; variants A-D will
@@ -3612,7 +3718,7 @@ unchanged); an expired one is NOT_DELIVERED and never sent. Test: a 12-second fi
 | 73 | 9 | After the M1 rule changes the report wants 430 contracts that are not stored | 2026-11-15: 2026 complete for 30 stocks, 2025 for 16; reports still miss 46 / 20 contracts from runs the download pass does not replay (portfolio-gated, score scans, alert exits) |
 | 74 | 9 | Bull call spread baseline with whole-lot sizing: 47 trades, -2,36,340 (PF 0.47) in five months | Reported; candidate stays watch only |
 | 75 | 9 | Score bands need several candidates a day; the stored months give 1 on 20 of 22 days | Open: needs more stocks and years downloaded |
-| 76 | 9 | Pre-registered comparison of variants A-D on 2023-2024 (2026-11-15) | Open: waits for 2023-2024 to be completely downloaded for the 30 priority stocks; B and C rows to be built first |
+| 76 | 9 | Pre-registered comparison of variants A-D on 2023-2024 (2026-11-15) | Run 2026-11-26: no variant qualifies (all under 50 closed trades), nothing changed; 6 contracts not stored for A/D; waits for the independent Astra check |
 | 77 | data | 1,856 unexplained daily-close mismatches Breeze vs the external repo (BSE 673, TATASTEEL 638, ...) | BSE, TATASTEEL investigated 2026-11-15: Breeze errors (adjustment boundary 2021-08-02, bad bars); the stock-years are excluded by the pre-registered rule |
 | 78 | data | TATASTEEL Breeze history has one-day price breaks (2021-08-02, 2022-03-29/30, 2022-06-14/15): 718 decision sessions short of history | Open |
 | 79 | data | The corporate-action adjustment changes the daily history of 7 priority stocks: backtest results on them change | Rerun 2026-11-15 (see Data quality, section 3); 874 / 133 contracts now wanted, plan version 7 |

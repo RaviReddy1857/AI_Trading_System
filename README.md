@@ -420,6 +420,7 @@ python -m app.options.stock_backtest               # report from stored prices o
 python -m app.options.stock_backtest --recheck --no-report   # after an interrupted download: mark what is completely stored
 python -m app.options.stock_backtest --recheck --verify-complete --no-report   # judge every complete mark again (no requests)
 python -m app.options.stock_backtest --credit-distribution   # net credit / max loss of spreads passing every other rule (no outcomes)
+python -m app.options.variant_comparison --db <COPY of data/market_live.db> --out <dir>   # pre-registered 2023-2024 comparison of variants A-D (6fa73df); refuses the live file
 python -m app.options.shortlist                    # after the close: load stock option chains, build the day's shortlist
 python -m app.history                              # daily bars must be up to date for the shortlist, profile and watch list
 ```
@@ -428,6 +429,9 @@ python -m app.history                              # daily bars must be up to da
   day until `--status` shows every year complete; a Breeze error stops it cleanly and the next run carries on.
 - A report covers only the stocks and years that are completely downloaded (`--all-data` shows everything, marked INCOMPLETE).
 - Phase 9 backtests run at `stock_option_selling.backtest.capital_inr` (Rs 10,00,000); `account.capital_inr` is not changed.
+- The variant comparison reads a copy of the database (make one with SQLite's backup from a `mode=ro` connection while the
+  app runs) and writes `variant_comparison_2023_2024.json`, `..._trades.json` and `.txt` to `--out`. The 2026-11-26 run is
+  in `docs/results/` and docs/STATUS.md ("Phase 9 RESULT of the pre-registered comparison").
 
 **What a candidate needs (M1).** Whole lots within 2.5% of capital per position (rounded down; 0 lots = ZERO_SIZE);
 support and resistance from confirmed 5-bar pivots; the falling-stock, market, per-stock loss and portfolio limits (6
