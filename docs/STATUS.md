@@ -2,6 +2,16 @@
 
 Claude updates this file at the end of every phase. It is the memory between sessions: read it first.
 
+## Local main integration into funnel-report (2026-11-28)
+
+Merged local main at `b30b89648c951ac06dfd51c1dcff29ff24e1a167` into funnel-report at `84bcc30`.
+No conflicts: README, STATUS and architecture documentation auto-merged. Main's application changes are
+preserved exactly; funnel reporting, its API/page integration and tests are unchanged. The funnel remains
+read-only, with its separate connection and indexed created_utc window. No merge into main or ui-redesign.
+Requested funnel/safety tests: **22 passed, 1 skipped, 1 warning in 12.39s**.
+Full suite: **1395 passed, 2 skipped, 2 warnings in 595.87s (0:09:55)**.
+Tests use the specified shared venv and isolated databases. No live broker/Telegram validation was performed.
+
 ## Daily opportunity funnel (2026-11-19)
 
 Built: read-only `/api/funnel?date=YYYY-MM-DD`, `python -m app.funnel --date YYYY-MM-DD [--db PATH]`,
@@ -1383,6 +1393,165 @@ the user on 2026-11-15 before this commit.
   profit factor, per trade, open at the cutoff, data-incomplete campaigns). If more than 30% of a variant's campaigns are
   data-incomplete, the sensitivity run is reported too; the decision uses the main run.
 - Adopting the preferred variant as the strategy is a change of the specification and needs the user's approval.
+
+## Phase 9 RESULT of the pre-registered comparison of variants A-D, 2023-2024 (run 2026-11-26)
+
+Run exactly as pre-registered in 6fa73df. No rule, default, variant, stock, period, cost or capital was changed, added
+or tuned. Holdout (from 2026-06-08) untouched; nothing after the last 2024 session was used (every entry, exit and mark
+checked inside 2023-01-02 .. 2024-12-31 by the runner).
+
+**How it was run.**
+- `python -m app.options.variant_comparison --db <snapshot> --out <dir>` (new, `app/options/variant_comparison.py`).
+  It reads a **copy** of the live database made with SQLite's backup API from a `mode=ro` connection. The live file was
+  never opened for writing, the live app (port 8000) was not stopped, and it kept answering in about 3 ms during the run.
+  Run time is 6-8 minutes at normal priority. Config: `config.yaml` only, without `config.local.yaml`. The
+  `stock_option_selling`, costs and backtest sections are identical to 6fa73df except for the added `after_close` and
+  `settlement` sections, which the backtest does not read for these rules.
+- Data: `data/option_download_status.json` shows 2023 and 2024 complete for all 30 priority stocks (checked first).
+  Data-quality exclusion (rule dq-2026-11-15-amended): ETERNAL 2023 (no entries, every variant and the baseline alike).
+- Execution: synchronized 5-minute bars, exit policy stop, brokerage, taxes and slippage, entry at the bar after the
+  signal. Capital Rs 10,00,000, whole lots. The event check is not available historically, so it applies to no variant.
+- B = baseline + `baseline_rules = trend_block, min_credit` (DOWNTREND_BLOCK on puts, UPTREND_BLOCK on calls). C = B
+  with every baseline stream side by side under the PortfolioGate. D = strategy with `market_block` off. A = strategy.
+  The baseline and B run without portfolio limits; A, C and D run with them.
+- Deterministic: two full runs gave identical trades for every row.
+- Outputs: `docs/results/variant_comparison_2023_2024.txt`, `.json`, `_trades.json`.
+
+**Results (main run).** Trades, win rate, net, per trade, costs and PF are for closed trades. "DD closed" is the drawdown
+of closed trades in exit order. The decision figures (net incl. open, DD incl. open) include positions open at the
+cutoff, marked at the last 2024 session after estimated closing costs. "Incomplete" is data-incomplete campaigns left
+out (count / share).
+
+| | trades | win % | net Rs | per trade Rs | costs Rs | DD closed Rs | PF | open at cutoff | net incl. open Rs | DD incl. open Rs | incomplete | flags |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | 112 | 57.1 | -53,646 | -479 | 16,813 | 54,957 | 0.52 | 9 | -53,962 | 53,962 | 75 / 38.3% | |
+| A | 36 | 69.4 | +7,930 | +220 | 9,505 | 16,663 | 1.24 | 1 | +6,470 | 16,446 | 31 / 45.6% | LOW SAMPLE, INCOMPLETE (6 contracts) |
+| B | 29 | 51.7 | -25,141 | -867 | 4,808 | 28,957 | 0.39 | 3 | -24,737 | 28,223 | 21 / 39.6% | LOW SAMPLE |
+| C | 24 | 45.8 | -27,311 | -1,138 | 3,866 | 31,126 | 0.28 | 2 | -27,287 | 30,772 | 18 / 40.9% | LOW SAMPLE |
+| D | 38 | 65.8 | +4,257 | +112 | 9,865 | 20,039 | 1.12 | 1 | +2,797 | 19,822 | 31 / 44.3% | LOW SAMPLE, INCOMPLETE (same 6 contracts) |
+
+LOW SAMPLE means fewer than 30 closed trades (`backtest.min_trades`). A and D have 36 and 38 closed trades, which is
+above 30 but below the 50 the decision rule needs.
+
+**Per year** (by entry year; closed trades / win % / net Rs / PF):
+
+| | 2023 | 2024 |
+|---|---|---|
+| baseline | 35 / 45.7 / -30,097 / 0.34 | 77 / 62.3 / -23,548 / 0.64 (incl. open -23,864) |
+| A | 8 / 87.5 / +14,849 / 6.81 LOW SAMPLE | 28 / 64.3 / -6,919 / 0.77 LOW SAMPLE (incl. open -8,379) |
+| B | 10 / 40.0 / -13,956 / 0.26 LOW SAMPLE | 19 / 57.9 / -11,185 / 0.50 LOW SAMPLE (incl. open -10,781) |
+| C | 9 / 44.4 / -10,874 / 0.31 LOW SAMPLE | 15 / 46.7 / -16,437 / 0.26 LOW SAMPLE (incl. open -16,412) |
+| D | 8 / 87.5 / +14,849 / 6.81 LOW SAMPLE | 30 / 60.0 / -10,592 / 0.69 (incl. open -12,052) |
+
+**Without the single best expiry cycle.** The expiry whose trades, including open marks, have the highest net is removed:
+
+| | removed expiry (its net, trades) | closed trades | net Rs | net incl. open Rs | PF |
+|---|---|---|---|---|---|
+| baseline | 2024-08-29 (+2,014, 14) | 98 | -55,660 | -55,976 | 0.46 |
+| A | 2023-12-28 (+8,856, 3) | 33 | -926 | -2,386 | 0.97 |
+| B | 2024-08-29 (+4,617, 5) | 24 | -29,758 | -29,354 | 0.28 LOW SAMPLE |
+| C | 2024-08-29 (+1,941, 3) | 21 | -29,251 | -29,227 | 0.23 LOW SAMPLE |
+| D | 2023-12-28 (+8,856, 3) | 35 | -4,599 | -6,059 | 0.87 |
+
+**Incomplete and excluded counts.**
+- Data-incomplete campaigns are above 30% for every row (38-46%), so the pre-registered sensitivity run is reported
+  below. The decision uses the main run.
+- A and D asked for 6 contracts that are not stored: 5-minute M&M 2024-05-30 1980 PE and TATASTEEL 2024-05-30 156 PE;
+  daily ADANIPORTS 2024-01-25 970/980/990 PE and M&M 2024-05-30 2000 PE. These are portfolio-gated paths that the
+  download pass does not replay (issue 73). The baseline, B and C wanted nothing missing. No open position was left
+  without a valuation at the cutoff.
+- Portfolio gate refusals (CORRELATED_LIMIT): A 9 of 83 checks, C 10 of 56, D 9 of 85.
+
+**Sensitivity (NOT the primary result).** A session of an open spread without a synchronized bar is judged on the legs'
+daily closes instead of excluding the campaign. Each variant runs with its own definition; A, C and D keep the
+portfolio gate.
+
+| | trades | net incl. open Rs | DD incl. open Rs | still excluded |
+|---|---|---|---|---|
+| baseline | 176 | -7,152 | 27,087 | 10 |
+| A | 64 | +24,750 | 16,968 | 0 |
+| B | 47 | -8,600 | 20,805 | 2 |
+| C | 39 | -14,739 | 19,460 | 2 |
+| D | 66 | +21,077 | 20,344 | 0 |
+
+**Decision (pre-registered rule, main run).** A variant qualifies only if it has net incl. open above the baseline's,
+DD incl. open below the baseline's, and at least 50 closed trades.
+
+| | net above baseline | DD below baseline | >= 50 closed trades | qualifies |
+|---|---|---|---|---|
+| B | yes | yes | no (29) | no |
+| C | yes | yes | no (24) | no |
+| D | yes | yes | no (38) | no |
+| A | yes | yes | no (36) | no |
+
+**VERDICT: no variant qualifies. No variant is preferred and nothing is changed.**
+
+- Every variant beat the baseline on net and drawdown. None reached 50 closed trades, so the rule fails on trade count.
+- In the sensitivity run, A (64 trades) and D (66 trades) would pass all three conditions. By the pre-registration,
+  this does not change the decision.
+- A and D lose money in 2024 and without their best cycle (2023-12-28).
+
+**Tested.** `tests/test_variant_comparison.py` (14 tests): the decision rule's three conditions and the B, C, D, A
+preference; the measures (open positions kept out of the counts and inside the equity figures); best-cycle removal and
+ties; the per-year split; the period check; the wiring of each variant (streams, baseline rules, market block, portfolio
+gate, stop policy, intraday execution) on simulated data; B never takes a trade the baseline did not take; and the
+runner refuses the live database file.
+
+**Not tested.** The runner's `main` end to end, except on the real snapshot run above. Whether the 6 missing contracts
+would change A's or D's trades (they are not downloaded; nothing was fetched for this run).
+
+## Phase 9 backtest HARNESS fixes after the 2023-2024 comparison (Astra audit, 2026-11-28)
+
+Harness only. No strategy rule, variant (A-D), threshold or pre-registered definition was changed, and the comparison was
+NOT rerun. The b5914b5 result above was produced by the old harness. Its figures stand as a record of that run, but they
+are not comparable with a run on the fixed harness. The live app and `.env` were not touched. The only data read was a
+copy of the live database (the 2026-11-26 snapshot in the scratchpad) for the dry check below; no backtest ran on it.
+
+| # | Audit item | What changed | Where | Tests (tests/test_harness_fixes.py unless named) |
+|---|---|---|---|---|
+| 1 | Point-in-time universe | `point_in_time_universe`: stocks ranked by median traded value over the 60 sessions BEFORE the tested period's first session; F&O membership from the lot-size history (a contract in the first month or the next two), else today's list (labelled survivorship). The ranking order is the portfolio's tie order. `stock_option_selling.backtest.universe: point_in_time` (default) or `current_2026` (the downloaded list, labelled). Downloads keep the 2026 list. `variant_comparison --universe`. | `app/options/stock_backtest.py`, `variant_comparison.py`, config | ranking ignores a surge after the start; membership from lot history; streams in ranking order |
+| 2 | Historical lot sizes | `options.backtest.lot_size_basis: historical` (default): each contract's lot is its expiry month's lot from the new `lot_size_history` table. No row means LOT_SIZE_UNKNOWN and no entry, never today's lot. The report lists every stock-month without one (`lot_size_coverage`). `current` = today's list, labelled "CURRENT LOT SIZES ... not historical". Downloads always use current (a superset of contracts). Inbox importer for NSE's market-lots file (SYMBOL + month columns) or `symbol,expiry_month,lot_size`; a stock-month with two lots rejects the file. Each trade records `lot_size_basis`. | `app/options/backtest.py`, `app/store.py`, `app/inbox.py`, config | trades use the month's lot; missing month gives LOT_SIZE_UNKNOWN and is listed; label for current; importer formats and rejections |
+| 3 | Historical costs | `costs.options_schedule`: STT on the sold premium, NSE transaction charge, SEBI fee, stamp duty and IPFT by date, each with its source in config.yaml. Each side of each leg is priced at the rates of its own day (a sold leg's STT on its entry day, a bought leg's on its exit day). Sizing at the fill uses the entry day's rates, and decisions use the decision day's. A date before a charge's first entry (stamp duty before 2020-07-01) is COSTS_UNKNOWN_FOR_DATE: no entry, counted, never guessed. Brokerage stays the user's Prime 4999 plan on every date, labelled so in `costs.info()`. The newest entry must equal `costs.options` (checked at load). | `app/costs.py`, `app/config.py`, `config.yaml`, `app/options/backtest.py` | STT 0.05 / 0.0625 / 0.10% at the boundary dates; each side on its own day; brokerage undated; unknown date refused; newest = current; a backtest leg's STT at its own day |
+| 4 | Exclusion audit | Every data-incomplete campaign is recorded with symbol, variant, campaign id, expiry, entry date, roll number, session, reason and per-leg detail. NO_SYNCHRONIZED_BAR_IN_SESSION and 5_MINUTE_BARS_NOT_STORED give each leg's bar count that session; MISSING_LEG_BAR gives the bar time and which leg had no bar. Every synchronized entry not made is recorded too. In the report `exclusion_audit` (per execution) and the variant comparison's JSON (per variant). | `app/options/backtest.py`, `variant_comparison.py` | both reasons, with leg detail |
+| 5 | Read bound | `Store(read_until=d)` cuts bars, option bars (daily and 5-minute), FII/DII, price corrections, external bars and corporate actions in the SQL, and rows a fetcher returns in the same run. Runners: `stock_backtest` and `app.options.backtest` (real data) at the day before `holdout_start.1day`; `variant_comparison` at 2024-12-31 (it checks that no later session exists). | `app/store.py`, `app/options/option_history.py`, runners | every read method cut at the bound; fetched rows cut; a bounded engine has no later session |
+| 6 | No-common-bar handling | A session without a bar in which every leg traded is known only at the session's close. An open position, and an entry waiting to fill, now keeps its place and reservation in the portfolio book until the close (a DECIDE step at the close), instead of leaving at 09:15. A missing leg bar is acted on at the END of that bar, not its start. "Not stored" is also acted on at the close. | `app/options/backtest.py` (`_sync_entry`, `_manage_sync`) | book still holds the position through the session; entry generator ends at the close; `test_phase9_reservation.py`: a roll at 10:05 now counts an entry that will never fill and is refused (the test asserted the old behaviour and was changed) |
+| 7 | Volume | 5-minute bars keep volume and open interest (`IntradayBar.volume`, `.oi`), so synchronized bars carry them. Each trade gets `entry_volume_flags`, `exit_volume_flags` and `decision_volume_flags` per leg ("zero", "absent" or none). Reports count them (`volume_flags`). Flags only: no rule reads them, no fill changes. | `app/options/option_history.py`, `backtest.py` | volume through `synchronized_bars`; stored zero volume flagged; P&L unchanged |
+
+**Dry check on the 2026-11-26 snapshot** (read-only, no backtest): with the bound at 2024-12-31 the last readable session
+is 2024-12-31.
+- **Universe:** the point-in-time 2023 universe differs from the downloaded 2026 list in 7 stocks. In, but with no
+  2023-2024 option history: TMPV, HINDUNILVR, ASIANPAINT, BAJAJFINSV, TECHM, EICHERMOT, POWERGRID. Out: BSE, INDIGO,
+  SHRIRAMFIN, BEL, COALINDIA, ONGC, NTPC. The variant comparison therefore stops and lists the missing stocks until they
+  are downloaded, or until it is run with `--universe current_2026` (labelled).
+- **Lot sizes:** `lot_size_history` is empty, so 780 stock-months of 2023-2024 have no historical lot size. With the
+  default historical basis, every run makes no entries until an NSE lot-size file is imported (`data/inbox`). The stored
+  instrument list only holds expiries from 2026-12 on.
+- **Costs:** every statutory charge has a rate from 2023-01-02 onward.
+
+**Not fixed / still open**
+- No lot-size history is stored (item 2). It needs your NSE file in `data/inbox`. Until then historical runs make no
+  entries, and `--lot-sizes current` gives the old behaviour, labelled.
+- Survivorship remains in two places: the candidates are the 2026 watchlist, and without a lot-size history F&O
+  membership comes from today's list.
+- TMPV (Tata Motors passenger vehicles, demerged in 2025) ranks in the 2023 universe on Breeze's history under its
+  current code. Whether that history is Tata Motors' is not checked.
+- Cost schedule entries marked UNVERIFIED in config.yaml:
+  - the start dates of STT 0.05%, exchange 0.05% (2019-2020), SEBI Rs 15/crore and IPFT Rs 0.01/crore;
+  - whether ICICI passed on the 2020-21 SEBI halving;
+  - IPFT Rs 50/crore for 2024-10 to 2026-02 (inferred from the 2026 circular).
+
+  The sources are broker and news pages found by web search on 2026-11-28; the circulars and Acts were not read here.
+- Stamp duty before 2020-07-01 is unknown (it was state-wise), so Phase 4 index option backtests make no entries before
+  that date (COSTS_UNKNOWN_FOR_DATE).
+- Dated costs cover options only. Cash-equity charges (Phase 3) still use today's rates on every date.
+- Cash backtests (`app/backtest.py`) are not read-bounded: they mix intervals with different holdout dates and have an
+  explicit `--holdout` switch.
+- Item 6 covers the release of positions and reservations. The fill at the open of the first bar in which every leg
+  traded is unchanged.
+- The data-incomplete share (38-46% in b5914b5) is now itemised but not reduced. The 6 contracts not stored for A/D
+  (issue 73) are still not downloaded.
+
+Whole suite: **1,377 passed, 2 skipped** (19 new tests in tests/test_harness_fixes.py, 1 in test_variant_comparison.py; test_phase9_reservation.py's control case changed to the item-6 behaviour). Each new test of items 6 and 7 fails on the old code.
 
 ## Phase 9 review fixes (Codex re-review of 782e870), 2026-11-15
 
@@ -3586,6 +3755,12 @@ local timestamp).
 boolean for each threshold; an unknown key (`min_tick`, the removed `rejected_quote_grace_minutes`); the shipped
 config loads.
 
+**Final review of 73bd671, alert expiry** (`AlertBook.dispatch`). Expiry was checked against the batch-start time, so
+an alert could start sending seconds after it expired. Each alert's expiry is now checked against the clock right
+before its own send attempt (default: the batch time plus the real time elapsed; recorded times and retry schedules
+unchanged); an expired one is NOT_DELIVERED and never sent. Test: a 12-second first send carries the clock past a
+15:15 price notice, which is then not sent.
+
 ## Open issues
 
 | # | Found in phase | Issue | State |
@@ -3655,7 +3830,10 @@ config loads.
 | 73 | 9 | After the M1 rule changes the report wants 430 contracts that are not stored | 2026-11-15: 2026 complete for 30 stocks, 2025 for 16; reports still miss 46 / 20 contracts from runs the download pass does not replay (portfolio-gated, score scans, alert exits) |
 | 74 | 9 | Bull call spread baseline with whole-lot sizing: 47 trades, -2,36,340 (PF 0.47) in five months | Reported; candidate stays watch only |
 | 75 | 9 | Score bands need several candidates a day; the stored months give 1 on 20 of 22 days | Open: needs more stocks and years downloaded |
-| 76 | 9 | Pre-registered comparison of variants A-D on 2023-2024 (2026-11-15) | Open: waits for 2023-2024 to be completely downloaded for the 30 priority stocks; B and C rows to be built first |
+| 76 | 9 | Pre-registered comparison of variants A-D on 2023-2024 (2026-11-15) | Run 2026-11-26: no variant qualifies (all under 50 closed trades), nothing changed; 6 contracts not stored for A/D; Astra audit 2026-11-28: harness fixed (universe, lots, dated costs, audit, read bound, no-common-bar timing, volume); not rerun |
+| 112 | 9 | No historical lot sizes stored (lot_size_history empty: 780 stock-months of 2023-2024) | Open: needs your NSE lot-size file in data/inbox; until then historical-lot runs make no entries |
+| 113 | 9 | Point-in-time 2023 universe has 7 stocks without 2023-2024 option history (TMPV, HINDUNILVR, ASIANPAINT, BAJAJFINSV, TECHM, EICHERMOT, POWERGRID) | Open: download before a point-in-time rerun |
+| 114 | 9 | Cost schedule entries marked UNVERIFIED; stamp duty unknown before 2020-07-01; cash-equity costs undated; cash backtests not read-bounded | Open |
 | 77 | data | 1,856 unexplained daily-close mismatches Breeze vs the external repo (BSE 673, TATASTEEL 638, ...) | BSE, TATASTEEL investigated 2026-11-15: Breeze errors (adjustment boundary 2021-08-02, bad bars); the stock-years are excluded by the pre-registered rule |
 | 78 | data | TATASTEEL Breeze history has one-day price breaks (2021-08-02, 2022-03-29/30, 2022-06-14/15): 718 decision sessions short of history | Open |
 | 79 | data | The corporate-action adjustment changes the daily history of 7 priority stocks: backtest results on them change | Rerun 2026-11-15 (see Data quality, section 3); 874 / 133 contracts now wanted, plan version 7 |

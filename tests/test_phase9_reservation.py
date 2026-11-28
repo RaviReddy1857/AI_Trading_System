@@ -99,12 +99,17 @@ def test_controls_the_roll_is_allowed_with_room_and_a_rejected_entry_releases_it
     cfg, store, base, replay, *_ = scene(monkeypatch, limit_pct=25.0)
     trades, _, gate, _ = run(cfg, store, base, KEYS, strategy=roller(cfg), replay=replay, until=date(2025, 7, 22))
     assert of(trades, R)[0]["roll_refused"] == "ROLL_NOT_FILLED" and gate.summary()["refused"] == {}
-    # INFY's entry is not made (its legs have no 5-minute bar on 2 July: known at 09:15): the reservation is
-    # released, and the roll at 10:05 is judged without it
+    # INFY's entry is not made (its legs have no 5-minute bar on 2 July). That there is NO common bar that day is
+    # known only at the session's close (review fix 2026-11-28, audit item 6): until then the entry keeps its
+    # reservation, so the roll decided at 10:05 counts it and is refused - exactly as for a delayed entry
     cfg, store, base, replay, held, new, _ = scene(monkeypatch, infy="never")
-    trades, sk, gate, _ = run(cfg, store, base, KEYS, strategy=roller(cfg), replay=replay, until=date(2025, 7, 22))
+    trades, sk, gate, trace = run(cfg, store, base, KEYS, strategy=roller(cfg), replay=replay, until=date(2025, 7, 22))
     assert not of(trades, I) and sk["NO_SYNCHRONIZED_BAR_AT_ENTRY"] + sk["5_MINUTE_BARS_NOT_STORED_AT_ENTRY"] == 1
-    assert of(trades, R)[0]["roll_refused"] == "ROLL_NOT_FILLED" and gate.summary()["refused"] == {}
+    assert of(trades, R)[0]["roll_refused"] == "CORRELATED_LIMIT" and gate.summary()["refused"] == {"CORRELATED_LIMIT": 1}
+    # the entry is given up at the session's close, not at its open
+    from app.options.backtest import session_end
+    step = lambda moment, phase, key: trace.index((moment, phase, key))
+    assert step(at(DAY, 10, 5), DECIDE, KEYS[0]) < step(session_end(DAY), DECIDE, KEYS[1])
 
 
 def test_the_book_holds_the_estimate_until_the_fill_and_the_recomputed_maximum_loss_after_it(monkeypatch):

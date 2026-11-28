@@ -32,7 +32,7 @@ import json
 import logging
 import statistics
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ..backtest import Engine, dev_holdout, load_calendar, stats
@@ -58,14 +58,16 @@ POLICY_LABEL = {"stop": "stop at the stop (no roll)", "roll_rules": "roll by the
                 "roll_always": "never stop; roll a losing spread every month, without limit"}
 
 
-def liquid_stocks(settings: Settings, engine: OptionEngine, before: date | None = None) -> list[dict]:
+def liquid_stocks(settings: Settings, engine: OptionEngine, before: date | None = None, eligible=None) -> list[dict]:
     """Watchlist stocks with option contracts, most liquid first. Liquidity = the median of
     close x volume over the last `liquidity_lookback_days` daily bars before `before` (default: the
-    holdout start, so the holdout is not looked at)."""
+    holdout start, so the holdout is not looked at). `eligible(symbol)`: whether the stock had option
+    contracts then (default: it has them in today's instrument list)."""
     n = settings.stock_option_selling.backtest.liquidity_lookback_days
+    eligible = eligible or (lambda sym: bool(engine.lot_size(sym)))
     out = []
     for inst in settings.watchlist:
-        if inst.kind != "stock" or not engine.lot_size(inst.symbol):
+        if inst.kind != "stock" or not eligible(inst.symbol):
             continue
         bars = [b for b in engine.base.daily(inst.symbol) if before is None or bar_date(b) < before]
         values = [b.close * b.volume for b in bars[-n:] if b.volume]
@@ -83,6 +85,32 @@ def priority_stocks(settings: Settings, engine: OptionEngine) -> list[str]:
     hold = settings.backtest.holdout_start.get("1day")
     ranked = liquid_stocks(settings, engine, hold)
     return [r["stock"] for r in ranked[:settings.stock_option_selling.backtest.priority_stocks]]
+
+
+def point_in_time_universe(settings: Settings, engine: OptionEngine, first_session: date,
+                           n: int | None = None) -> tuple[list[str], dict]:
+    """The stocks a run on a period starting at `first_session` tests, ranked on what was known BEFORE it: the
+    median traded value over the liquidity_lookback_days sessions before first_session (most liquid first;
+    the portfolio's tie order follows this ranking). A stock counts as an F&O stock then when the lot-size
+    history has a contract for it in the first session's month or the next two; without any lot-size history,
+    today's instrument list decides (labelled: survivorship). Candidates are the watchlist only."""
+    n = n or settings.stock_option_selling.backtest.priority_stocks
+    hist = engine.store.lot_size_history() if hasattr(engine.store, "lot_size_history") else {}
+    months = {(first_session.replace(day=1) + timedelta(days=31 * k)).strftime("%Y-%m") for k in range(3)}
+    if hist:
+        eligible = lambda sym: any((sym, m) in hist for m in months)
+        membership = "F&O membership from the lot-size history (a contract in the first month or the next two)"
+    else:
+        eligible = None
+        membership = ("F&O membership from TODAY's instrument list (no lot-size history stored): stocks that left F&O "
+                      "since are missing (survivorship)")
+    ranked = liquid_stocks(settings, engine, first_session, eligible)
+    stocks = [r["stock"] for r in ranked[:n]]
+    return stocks, {"basis": "point_in_time", "ranked_on_sessions_before": first_session.isoformat(),
+                    "lookback_sessions": settings.stock_option_selling.backtest.liquidity_lookback_days,
+                    "f_and_o_membership": membership,
+                    "candidates": "the 2026 watchlist only (stocks not on it today are never candidates)",
+                    "ranking": [{k: r[k] for k in ("rank", "stock", "median_traded_value_inr")} for r in ranked[:n]]}
 
 
 # ---------------- the effect of each rule and alert, against the baseline ----------------
@@ -380,6 +408,8 @@ def scan_candidates(settings: Settings, eng: OptionEngine, syms: list[str], dev:
             d = bar_date(bar)
             if d not in allowed or d in eng.no_entry.get(sym, ()):       # an excluded stock-year: no candidate
                 continue
+            if not eng.costs_known(d):                                   # no statutory rate in force: no candidate
+                continue
             ctx = eng.context(scan, sym, d, bar.close, "strategy", None, eng.daily_window(sym, i, start), ())
             for sig in scan.evaluate(ctx):
                 sc = sig.details.get("score") or {}
@@ -527,7 +557,7 @@ def credit_ratio_distribution(settings: Settings, eng: OptionEngine, syms: list[
                     if i in brk:
                         start = i
                     d = bar_date(bar)
-                    if d not in allowed:
+                    if d not in allowed or not eng.costs_known(d):
                         continue
                     if name != "strategy":
                         want = eng.baseline_schedule(st, sym).get(d)
@@ -879,7 +909,7 @@ def run_index_reports(user_settings: Settings, store: Store, hist, calendar) -> 
     for r in prepare_history(user_settings, store, base, hist, index_strategies, None):
         print(f"expiries {r['underlying']} {r['kind']}: found {r['found']} new, not found {r['not_found']}"
               + (f", stopped: {r['stopped']}" if r["stopped"] else ""))
-    index_eng = OptionEngine(user_settings, store, "breeze", hist, base)
+    index_eng = OptionEngine(user_settings, store, "breeze", hist, base, lot_basis="current")   # the download wants a superset
     print(f"capital for the Phase 4 index option reports: Rs {user_settings.account.capital_inr:,.0f} "
           f"(account.capital_inr)")
     for st in index_strategies:
@@ -926,7 +956,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--day-budget must be between 0 and 20000")
     print(f"capital for the Phase 9 backtests: Rs {settings.account.capital_inr:,.0f} "
           f"(stock_option_selling.backtest.capital_inr)")
-    store = Store(settings.path(settings.storage.db_path_live), live=True)
+    hold_start = settings.backtest.holdout_start.get("1day")
+    # nothing on or after the holdout start can be read at all (Store read bound; review fix 2026-11-28)
+    store = Store(settings.path(settings.storage.db_path_live), live=True,
+                  read_until=hold_start - timedelta(days=1) if hold_start else None)
     base = Engine(settings, store, "breeze", calendar=load_calendar(settings, store))
     strategy = build_stock_selling(settings)
     bt = settings.stock_option_selling.backtest
@@ -954,7 +987,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"request budget: {store.requests_used(today)} of {budget} used today; "
               f"{fetcher.max_requests} may be sent in this run")
     hist = OptionHistory(store, "breeze", fetcher)
-    eng = OptionEngine(settings, store, "breeze", hist, base, intraday=OptionIntraday(hist))
+    # the download, recheck and status work on today's lot sizes: a superset of the contracts any run can want
+    eng = OptionEngine(settings, store, "breeze", hist, base, intraday=OptionIntraday(hist), lot_basis="current")
     sessions = base.session_dates()
     dev, _ = dev_holdout(settings, sessions, "1day")
     ranked = liquid_stocks(settings, eng, settings.backtest.holdout_start.get("1day"))
@@ -1031,6 +1065,8 @@ def main(argv: list[str] | None = None) -> int:
         eng.set_expiry_floor(None)
     if args.no_report:
         return 0
+    # the report: lot sizes on the configured basis (options.backtest.lot_size_basis)
+    eng = OptionEngine(settings, store, "breeze", hist, base, intraday=OptionIntraday(hist))
     years, covered = coverage(status, stocks, sorted({d.year for d in dev}))
     if args.all_data or not covered:
         use_stocks, first, note = stocks, None, ""
@@ -1043,6 +1079,16 @@ def main(argv: list[str] | None = None) -> int:
         eng.set_expiry_floor(date(years[0] - 1, 1, 1))        # as downloaded: one earlier year for the IV rank
         note = (f"Coverage: {len(covered)} of {len(stocks)} priority stocks, {years[0]}-{years[-1]}: the stocks and years "
                 f"whose option history is completely downloaded. The rest is not in this result.")
+    universe = {"basis": "current_2026", "note": "the priority stocks ranked before the holdout start"}
+    if bt.universe == "point_in_time":
+        span_start = first or (dev[0] if dev else None)
+        if span_start is not None:
+            pit, universe = point_in_time_universe(settings, eng, span_start)
+            left_out = [s for s in pit if s not in use_stocks]
+            use_stocks = [s for s in pit if s in use_stocks]
+            universe["not_downloaded_left_out"] = left_out
+            print(f"\nuniverse: point in time (ranked before {span_start}): {len(use_stocks)} stocks tested"
+                  + (f"; not completely downloaded, left out: {', '.join(left_out)}" if left_out else ""))
         print(f"\nreport covers {len(covered)} stocks, {years[0]}..{years[-1]} (completely downloaded); "
               f"use --all-data for everything stored")
     # pre-registered data-quality exclusion (app/data_quality.py), the same for the strategy, every variant and the baseline
@@ -1086,6 +1132,7 @@ def main(argv: list[str] | None = None) -> int:
                                                                  **monthly_candidates(settings, e, syms, d, by_mode[next(iter(by_mode))][0]),
                                                                  **score_reports(settings, e, syms, d, by_mode),
                                                                  **groups_at_end(settings, e, syms, d),
+                                                                 "universe": universe,
                                                                  "data_quality_exclusions": [r for r in dq_rows
                                                                                              if r["stock"] in syms]})
     print_report(res["report"], "breeze")

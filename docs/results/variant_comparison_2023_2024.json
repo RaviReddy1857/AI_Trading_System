@@ -1,0 +1,836 @@
+{
+  "what": "pre-registered comparison of variants A-D against the no-filter baseline, 2023-2024",
+  "preregistration_commit": "6fa73df",
+  "variants": {
+    "baseline": "no-filter baseline: both sides on the fixed schedule, no portfolio limits",
+    "A": "strategy, every rule, portfolio limits",
+    "B": "baseline + trend block (both directions) + minimum credit 0.10; hedge, sizing, liquidity as the baseline",
+    "C": "B + portfolio limits (all stocks side by side)",
+    "D": "A without the market block (MARKET_WEAK)"
+  },
+  "period": {
+    "from": "2023-01-02",
+    "to": "2024-12-31",
+    "sessions": 491
+  },
+  "holdout_start": "2026-06-08",
+  "capital_inr": 1000000.0,
+  "exit_check": "intraday",
+  "exit_policy": "stop",
+  "stocks": [
+    "HDFCBANK",
+    "RELIANCE",
+    "ICICIBANK",
+    "SBIN",
+    "BHARTIARTL",
+    "INFY",
+    "BSE",
+    "LT",
+    "M&M",
+    "ETERNAL",
+    "TCS",
+    "AXISBANK",
+    "BAJFINANCE",
+    "KOTAKBANK",
+    "INDIGO",
+    "SHRIRAMFIN",
+    "MARUTI",
+    "BEL",
+    "TATASTEEL",
+    "ITC",
+    "SUNPHARMA",
+    "HINDALCO",
+    "COALINDIA",
+    "ADANIENT",
+    "ONGC",
+    "HCLTECH",
+    "ADANIPORTS",
+    "NTPC",
+    "TITAN",
+    "ULTRACEMCO"
+  ],
+  "data_quality_excluded_stock_years": [
+    "ETERNAL 2023"
+  ],
+  "events": "not available historically (BYPASSED_CHECKS): applies to no variant and not to the baseline",
+  "per_year_basis": "by the year of the entry",
+  "drawdown_basis": {
+    "max_drawdown_closed_inr": "closed trades in exit order",
+    "max_drawdown_incl_open_inr": "daily mark-to-market equity incl. positions open at the cutoff (decision figure)"
+  },
+  "best_cycle_basis": "the expiry whose trades (closed and open-at-cutoff marks) have the highest net is removed",
+  "rows": {
+    "baseline": {
+      "trades": 112,
+      "win_rate_pct": 57.1,
+      "net_pnl_inr": -53645.54,
+      "per_trade_inr": -478.98,
+      "costs_inr": 16812.54,
+      "max_drawdown_closed_inr": 54957.26,
+      "profit_factor": 0.52,
+      "low_sample": false,
+      "open_at_cutoff": 9,
+      "open_at_cutoff_unrealised_inr": -315.99,
+      "net_incl_open_inr": -53961.53,
+      "max_drawdown_incl_open_inr": 53961.53,
+      "stops": 46,
+      "exits": {
+        "OPEN_AT_CUTOFF": 9,
+        "STOP": 46,
+        "TARGET": 66
+      },
+      "data_incomplete_campaigns": 75,
+      "data_incomplete_share_pct": 38.3,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "EXCLUDED_STOCK_YEAR": 24,
+        "ILLIQUID": 828,
+        "NO_CONFIRMED_LEVEL": 104,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 185,
+        "UNHEDGED_SHORT": 88,
+        "ZERO_SIZE": 3
+      },
+      "per_year": {
+        "2023": {
+          "trades": 35,
+          "win_rate_pct": 45.7,
+          "net_pnl_inr": -30097.08,
+          "per_trade_inr": -859.92,
+          "costs_inr": 7078.83,
+          "max_drawdown_closed_inr": 30287.7,
+          "profit_factor": 0.34,
+          "low_sample": false,
+          "open_at_cutoff": 0,
+          "open_at_cutoff_unrealised_inr": 0.0,
+          "net_incl_open_inr": -30097.08,
+          "max_drawdown_incl_open_inr": 30097.08,
+          "stops": 19,
+          "exits": {
+            "STOP": 19,
+            "TARGET": 16
+          }
+        },
+        "2024": {
+          "trades": 77,
+          "win_rate_pct": 62.3,
+          "net_pnl_inr": -23548.46,
+          "per_trade_inr": -305.82,
+          "costs_inr": 9733.71,
+          "max_drawdown_closed_inr": 27578.08,
+          "profit_factor": 0.64,
+          "low_sample": false,
+          "open_at_cutoff": 9,
+          "open_at_cutoff_unrealised_inr": -315.99,
+          "net_incl_open_inr": -23864.45,
+          "max_drawdown_incl_open_inr": 25414.11,
+          "stops": 27,
+          "exits": {
+            "OPEN_AT_CUTOFF": 9,
+            "STOP": 27,
+            "TARGET": 50
+          }
+        }
+      },
+      "without_best_expiry_cycle": {
+        "removed_expiry": "2024-08-29",
+        "removed_trades": 14,
+        "removed_net_inr": 2014.44,
+        "trades": 98,
+        "win_rate_pct": 55.1,
+        "net_pnl_inr": -55659.98,
+        "per_trade_inr": -567.96,
+        "costs_inr": 15057.23,
+        "max_drawdown_closed_inr": 56971.7,
+        "profit_factor": 0.46,
+        "low_sample": false,
+        "open_at_cutoff": 9,
+        "open_at_cutoff_unrealised_inr": -315.99,
+        "net_incl_open_inr": -55975.97,
+        "max_drawdown_incl_open_inr": 55975.97,
+        "stops": 43,
+        "exits": {
+          "OPEN_AT_CUTOFF": 9,
+          "STOP": 43,
+          "TARGET": 55
+        }
+      },
+      "contracts_wanted_but_not_stored": 0,
+      "incomplete": false,
+      "contracts_not_stored": []
+    },
+    "A": {
+      "trades": 36,
+      "win_rate_pct": 69.4,
+      "net_pnl_inr": 7929.96,
+      "per_trade_inr": 220.28,
+      "costs_inr": 9504.54,
+      "max_drawdown_closed_inr": 16662.86,
+      "profit_factor": 1.24,
+      "low_sample": false,
+      "open_at_cutoff": 1,
+      "open_at_cutoff_unrealised_inr": -1459.64,
+      "net_incl_open_inr": 6470.32,
+      "max_drawdown_incl_open_inr": 16445.68,
+      "stops": 9,
+      "exits": {
+        "OPEN_AT_CUTOFF": 1,
+        "STOP": 9,
+        "TARGET": 25,
+        "TIME": 2
+      },
+      "data_incomplete_campaigns": 31,
+      "data_incomplete_share_pct": 45.6,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CORRELATED_LIMIT": 9,
+        "CREDIT_TOO_SMALL": 55,
+        "DOWNTREND_BLOCK": 56,
+        "ILLIQUID": 524,
+        "MARKET_WEAK": 22,
+        "NO_STRIKE": 16,
+        "UNHEDGED_SHORT": 19,
+        "UPTREND_BLOCK": 170,
+        "ZERO_SIZE": 11
+      },
+      "per_year": {
+        "2023": {
+          "trades": 8,
+          "win_rate_pct": 87.5,
+          "net_pnl_inr": 14849.12,
+          "per_trade_inr": 1856.14,
+          "costs_inr": 3005.38,
+          "max_drawdown_closed_inr": 2555.29,
+          "profit_factor": 6.81,
+          "low_sample": true,
+          "open_at_cutoff": 0,
+          "open_at_cutoff_unrealised_inr": 0.0,
+          "net_incl_open_inr": 14849.12,
+          "max_drawdown_incl_open_inr": 2555.29,
+          "stops": 1,
+          "exits": {
+            "STOP": 1,
+            "TARGET": 7
+          }
+        },
+        "2024": {
+          "trades": 28,
+          "win_rate_pct": 64.3,
+          "net_pnl_inr": -6919.16,
+          "per_trade_inr": -247.11,
+          "costs_inr": 6499.16,
+          "max_drawdown_closed_inr": 16662.86,
+          "profit_factor": 0.77,
+          "low_sample": true,
+          "open_at_cutoff": 1,
+          "open_at_cutoff_unrealised_inr": -1459.64,
+          "net_incl_open_inr": -8378.8,
+          "max_drawdown_incl_open_inr": 16445.68,
+          "stops": 8,
+          "exits": {
+            "OPEN_AT_CUTOFF": 1,
+            "STOP": 8,
+            "TARGET": 18,
+            "TIME": 2
+          }
+        }
+      },
+      "without_best_expiry_cycle": {
+        "removed_expiry": "2023-12-28",
+        "removed_trades": 3,
+        "removed_net_inr": 8856.31,
+        "trades": 33,
+        "win_rate_pct": 66.7,
+        "net_pnl_inr": -926.35,
+        "per_trade_inr": -28.07,
+        "costs_inr": 7939.35,
+        "max_drawdown_closed_inr": 16662.86,
+        "profit_factor": 0.97,
+        "low_sample": false,
+        "open_at_cutoff": 1,
+        "open_at_cutoff_unrealised_inr": -1459.64,
+        "net_incl_open_inr": -2385.99,
+        "max_drawdown_incl_open_inr": 16445.68,
+        "stops": 9,
+        "exits": {
+          "OPEN_AT_CUTOFF": 1,
+          "STOP": 9,
+          "TARGET": 22,
+          "TIME": 2
+        }
+      },
+      "contracts_wanted_but_not_stored": 9,
+      "incomplete": true,
+      "contracts_not_stored": [
+        "5minute M&M 2024-05-30 1980.0 PE",
+        "5minute TATASTEEL 2024-05-30 156.0 PE",
+        "daily ADANIPORTS 2024-01-25 970.0 PE",
+        "daily ADANIPORTS 2024-01-25 980.0 PE",
+        "daily ADANIPORTS 2024-01-25 990.0 PE",
+        "daily M&M 2024-05-30 2000.0 PE"
+      ]
+    },
+    "B": {
+      "trades": 29,
+      "win_rate_pct": 51.7,
+      "net_pnl_inr": -25140.97,
+      "per_trade_inr": -866.93,
+      "costs_inr": 4808.47,
+      "max_drawdown_closed_inr": 28956.62,
+      "profit_factor": 0.39,
+      "low_sample": true,
+      "open_at_cutoff": 3,
+      "open_at_cutoff_unrealised_inr": 403.58,
+      "net_incl_open_inr": -24737.39,
+      "max_drawdown_incl_open_inr": 28222.57,
+      "stops": 14,
+      "exits": {
+        "OPEN_AT_CUTOFF": 3,
+        "STOP": 14,
+        "TARGET": 15
+      },
+      "data_incomplete_campaigns": 21,
+      "data_incomplete_share_pct": 39.6,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CREDIT_TOO_SMALL": 37,
+        "DOWNTREND_BLOCK": 227,
+        "EXCLUDED_STOCK_YEAR": 24,
+        "ILLIQUID": 405,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 76,
+        "UNHEDGED_SHORT": 40,
+        "UPTREND_BLOCK": 572,
+        "ZERO_SIZE": 2
+      },
+      "per_year": {
+        "2023": {
+          "trades": 10,
+          "win_rate_pct": 40.0,
+          "net_pnl_inr": -13956.31,
+          "per_trade_inr": -1395.63,
+          "costs_inr": 2384.31,
+          "max_drawdown_closed_inr": 17771.96,
+          "profit_factor": 0.26,
+          "low_sample": true,
+          "open_at_cutoff": 0,
+          "open_at_cutoff_unrealised_inr": 0.0,
+          "net_incl_open_inr": -13956.31,
+          "max_drawdown_incl_open_inr": 17441.49,
+          "stops": 6,
+          "exits": {
+            "STOP": 6,
+            "TARGET": 4
+          }
+        },
+        "2024": {
+          "trades": 19,
+          "win_rate_pct": 57.9,
+          "net_pnl_inr": -11184.66,
+          "per_trade_inr": -588.67,
+          "costs_inr": 2424.16,
+          "max_drawdown_closed_inr": 13309.71,
+          "profit_factor": 0.5,
+          "low_sample": true,
+          "open_at_cutoff": 3,
+          "open_at_cutoff_unrealised_inr": 403.58,
+          "net_incl_open_inr": -10781.08,
+          "max_drawdown_incl_open_inr": 13101.91,
+          "stops": 8,
+          "exits": {
+            "OPEN_AT_CUTOFF": 3,
+            "STOP": 8,
+            "TARGET": 11
+          }
+        }
+      },
+      "without_best_expiry_cycle": {
+        "removed_expiry": "2024-08-29",
+        "removed_trades": 5,
+        "removed_net_inr": 4616.87,
+        "trades": 24,
+        "win_rate_pct": 41.7,
+        "net_pnl_inr": -29757.84,
+        "per_trade_inr": -1239.91,
+        "costs_inr": 4170.84,
+        "max_drawdown_closed_inr": 33573.49,
+        "profit_factor": 0.28,
+        "low_sample": true,
+        "open_at_cutoff": 3,
+        "open_at_cutoff_unrealised_inr": 403.58,
+        "net_incl_open_inr": -29354.26,
+        "max_drawdown_incl_open_inr": 32839.44,
+        "stops": 14,
+        "exits": {
+          "OPEN_AT_CUTOFF": 3,
+          "STOP": 14,
+          "TARGET": 10
+        }
+      },
+      "contracts_wanted_but_not_stored": 0,
+      "incomplete": false,
+      "contracts_not_stored": []
+    },
+    "C": {
+      "trades": 24,
+      "win_rate_pct": 45.8,
+      "net_pnl_inr": -27310.76,
+      "per_trade_inr": -1137.95,
+      "costs_inr": 3866.26,
+      "max_drawdown_closed_inr": 31126.41,
+      "profit_factor": 0.28,
+      "low_sample": true,
+      "open_at_cutoff": 2,
+      "open_at_cutoff_unrealised_inr": 24.21,
+      "net_incl_open_inr": -27286.55,
+      "max_drawdown_incl_open_inr": 30771.73,
+      "stops": 13,
+      "exits": {
+        "OPEN_AT_CUTOFF": 2,
+        "STOP": 13,
+        "TARGET": 11
+      },
+      "data_incomplete_campaigns": 18,
+      "data_incomplete_share_pct": 40.9,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CORRELATED_LIMIT": 10,
+        "CREDIT_TOO_SMALL": 37,
+        "DOWNTREND_BLOCK": 227,
+        "EXCLUDED_STOCK_YEAR": 24,
+        "ILLIQUID": 405,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 76,
+        "UNHEDGED_SHORT": 40,
+        "UPTREND_BLOCK": 572,
+        "ZERO_SIZE": 2
+      },
+      "per_year": {
+        "2023": {
+          "trades": 9,
+          "win_rate_pct": 44.4,
+          "net_pnl_inr": -10874.18,
+          "per_trade_inr": -1208.24,
+          "costs_inr": 2069.68,
+          "max_drawdown_closed_inr": 14689.83,
+          "profit_factor": 0.31,
+          "low_sample": true,
+          "open_at_cutoff": 0,
+          "open_at_cutoff_unrealised_inr": 0.0,
+          "net_incl_open_inr": -10874.18,
+          "max_drawdown_incl_open_inr": 14359.36,
+          "stops": 5,
+          "exits": {
+            "STOP": 5,
+            "TARGET": 4
+          }
+        },
+        "2024": {
+          "trades": 15,
+          "win_rate_pct": 46.7,
+          "net_pnl_inr": -16436.58,
+          "per_trade_inr": -1095.77,
+          "costs_inr": 1796.58,
+          "max_drawdown_closed_inr": 16595.42,
+          "profit_factor": 0.26,
+          "low_sample": true,
+          "open_at_cutoff": 2,
+          "open_at_cutoff_unrealised_inr": 24.21,
+          "net_incl_open_inr": -16412.37,
+          "max_drawdown_incl_open_inr": 17619.88,
+          "stops": 8,
+          "exits": {
+            "OPEN_AT_CUTOFF": 2,
+            "STOP": 8,
+            "TARGET": 7
+          }
+        }
+      },
+      "without_best_expiry_cycle": {
+        "removed_expiry": "2024-08-29",
+        "removed_trades": 3,
+        "removed_net_inr": 1940.66,
+        "trades": 21,
+        "win_rate_pct": 38.1,
+        "net_pnl_inr": -29251.42,
+        "per_trade_inr": -1392.92,
+        "costs_inr": 3543.42,
+        "max_drawdown_closed_inr": 33067.07,
+        "profit_factor": 0.23,
+        "low_sample": true,
+        "open_at_cutoff": 2,
+        "open_at_cutoff_unrealised_inr": 24.21,
+        "net_incl_open_inr": -29227.21,
+        "max_drawdown_incl_open_inr": 32712.39,
+        "stops": 13,
+        "exits": {
+          "OPEN_AT_CUTOFF": 2,
+          "STOP": 13,
+          "TARGET": 8
+        }
+      },
+      "contracts_wanted_but_not_stored": 0,
+      "incomplete": false,
+      "contracts_not_stored": []
+    },
+    "D": {
+      "trades": 38,
+      "win_rate_pct": 65.8,
+      "net_pnl_inr": 4257.03,
+      "per_trade_inr": 112.03,
+      "costs_inr": 9865.47,
+      "max_drawdown_closed_inr": 20039.03,
+      "profit_factor": 1.12,
+      "low_sample": false,
+      "open_at_cutoff": 1,
+      "open_at_cutoff_unrealised_inr": -1459.64,
+      "net_incl_open_inr": 2797.39,
+      "max_drawdown_incl_open_inr": 19821.85,
+      "stops": 11,
+      "exits": {
+        "OPEN_AT_CUTOFF": 1,
+        "STOP": 11,
+        "TARGET": 25,
+        "TIME": 2
+      },
+      "data_incomplete_campaigns": 31,
+      "data_incomplete_share_pct": 44.3,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CORRELATED_LIMIT": 9,
+        "CREDIT_TOO_SMALL": 57,
+        "DOWNTREND_BLOCK": 56,
+        "ILLIQUID": 541,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 16,
+        "UNHEDGED_SHORT": 19,
+        "UPTREND_BLOCK": 170,
+        "ZERO_SIZE": 11
+      },
+      "per_year": {
+        "2023": {
+          "trades": 8,
+          "win_rate_pct": 87.5,
+          "net_pnl_inr": 14849.12,
+          "per_trade_inr": 1856.14,
+          "costs_inr": 3005.38,
+          "max_drawdown_closed_inr": 2555.29,
+          "profit_factor": 6.81,
+          "low_sample": true,
+          "open_at_cutoff": 0,
+          "open_at_cutoff_unrealised_inr": 0.0,
+          "net_incl_open_inr": 14849.12,
+          "max_drawdown_incl_open_inr": 2555.29,
+          "stops": 1,
+          "exits": {
+            "STOP": 1,
+            "TARGET": 7
+          }
+        },
+        "2024": {
+          "trades": 30,
+          "win_rate_pct": 60.0,
+          "net_pnl_inr": -10592.09,
+          "per_trade_inr": -353.07,
+          "costs_inr": 6860.09,
+          "max_drawdown_closed_inr": 20039.03,
+          "profit_factor": 0.69,
+          "low_sample": false,
+          "open_at_cutoff": 1,
+          "open_at_cutoff_unrealised_inr": -1459.64,
+          "net_incl_open_inr": -12051.73,
+          "max_drawdown_incl_open_inr": 19821.85,
+          "stops": 10,
+          "exits": {
+            "OPEN_AT_CUTOFF": 1,
+            "STOP": 10,
+            "TARGET": 18,
+            "TIME": 2
+          }
+        }
+      },
+      "without_best_expiry_cycle": {
+        "removed_expiry": "2023-12-28",
+        "removed_trades": 3,
+        "removed_net_inr": 8856.31,
+        "trades": 35,
+        "win_rate_pct": 62.9,
+        "net_pnl_inr": -4599.28,
+        "per_trade_inr": -131.41,
+        "costs_inr": 8300.28,
+        "max_drawdown_closed_inr": 20039.03,
+        "profit_factor": 0.87,
+        "low_sample": false,
+        "open_at_cutoff": 1,
+        "open_at_cutoff_unrealised_inr": -1459.64,
+        "net_incl_open_inr": -6058.92,
+        "max_drawdown_incl_open_inr": 19821.85,
+        "stops": 11,
+        "exits": {
+          "OPEN_AT_CUTOFF": 1,
+          "STOP": 11,
+          "TARGET": 22,
+          "TIME": 2
+        }
+      },
+      "contracts_wanted_but_not_stored": 9,
+      "incomplete": true,
+      "contracts_not_stored": []
+    }
+  },
+  "portfolio_gate": {
+    "baseline": null,
+    "A": {
+      "checks": 83,
+      "refused": {
+        "CORRELATED_LIMIT": 9
+      },
+      "group_size_of_proposed_positions": {
+        "1": 68,
+        "2": 6
+      }
+    },
+    "B": null,
+    "C": {
+      "checks": 56,
+      "refused": {
+        "CORRELATED_LIMIT": 10
+      },
+      "group_size_of_proposed_positions": {
+        "1": 38,
+        "2": 8,
+        "3": 6
+      }
+    },
+    "D": {
+      "checks": 85,
+      "refused": {
+        "CORRELATED_LIMIT": 9
+      },
+      "group_size_of_proposed_positions": {
+        "1": 70,
+        "2": 6
+      }
+    }
+  },
+  "sensitivity": {
+    "baseline": {
+      "trades": 176,
+      "win_rate_pct": 68.2,
+      "net_pnl_inr": -6835.65,
+      "per_trade_inr": -38.84,
+      "costs_inr": 28561.9,
+      "max_drawdown_closed_inr": 26822.69,
+      "profit_factor": 0.95,
+      "low_sample": false,
+      "open_at_cutoff": 9,
+      "open_at_cutoff_unrealised_inr": -315.99,
+      "net_incl_open_inr": -7151.64,
+      "max_drawdown_incl_open_inr": 27086.74,
+      "stops": 54,
+      "exits": {
+        "OPEN_AT_CUTOFF": 9,
+        "STOP": 54,
+        "TARGET": 121,
+        "TIME": 1
+      },
+      "data_incomplete_campaigns": 10,
+      "data_incomplete_share_pct": 5.1,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "EXCLUDED_STOCK_YEAR": 24,
+        "ILLIQUID": 828,
+        "NO_CONFIRMED_LEVEL": 104,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 185,
+        "UNHEDGED_SHORT": 88,
+        "ZERO_SIZE": 3
+      },
+      "label": "SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign"
+    },
+    "A": {
+      "trades": 64,
+      "win_rate_pct": 78.1,
+      "net_pnl_inr": 26209.95,
+      "per_trade_inr": 409.53,
+      "costs_inr": 16550.05,
+      "max_drawdown_closed_inr": 15003.31,
+      "profit_factor": 1.55,
+      "low_sample": false,
+      "open_at_cutoff": 1,
+      "open_at_cutoff_unrealised_inr": -1459.64,
+      "net_incl_open_inr": 24750.31,
+      "max_drawdown_incl_open_inr": 16968.0,
+      "stops": 13,
+      "exits": {
+        "OPEN_AT_CUTOFF": 1,
+        "STOP": 13,
+        "TARGET": 47,
+        "TIME": 4
+      },
+      "data_incomplete_campaigns": 0,
+      "data_incomplete_share_pct": 0.0,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CORRELATED_LIMIT": 13,
+        "CREDIT_TOO_SMALL": 57,
+        "DOWNTREND_BLOCK": 56,
+        "ILLIQUID": 525,
+        "MARKET_WEAK": 22,
+        "NO_STRIKE": 16,
+        "UNHEDGED_SHORT": 19,
+        "UPTREND_BLOCK": 170,
+        "ZERO_SIZE": 11
+      },
+      "label": "SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign"
+    },
+    "B": {
+      "trades": 47,
+      "win_rate_pct": 61.7,
+      "net_pnl_inr": -9004.04,
+      "per_trade_inr": -191.58,
+      "costs_inr": 8532.29,
+      "max_drawdown_closed_inr": 19303.5,
+      "profit_factor": 0.81,
+      "low_sample": false,
+      "open_at_cutoff": 3,
+      "open_at_cutoff_unrealised_inr": 403.58,
+      "net_incl_open_inr": -8600.46,
+      "max_drawdown_incl_open_inr": 20804.77,
+      "stops": 19,
+      "exits": {
+        "OPEN_AT_CUTOFF": 3,
+        "STOP": 19,
+        "TARGET": 27,
+        "TIME": 1
+      },
+      "data_incomplete_campaigns": 2,
+      "data_incomplete_share_pct": 3.8,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CREDIT_TOO_SMALL": 37,
+        "DOWNTREND_BLOCK": 227,
+        "EXCLUDED_STOCK_YEAR": 24,
+        "ILLIQUID": 405,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 76,
+        "UNHEDGED_SHORT": 40,
+        "UPTREND_BLOCK": 572,
+        "ZERO_SIZE": 2
+      },
+      "label": "SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign"
+    },
+    "C": {
+      "trades": 39,
+      "win_rate_pct": 56.4,
+      "net_pnl_inr": -14762.96,
+      "per_trade_inr": -378.54,
+      "costs_inr": 6723.71,
+      "max_drawdown_closed_inr": 18839.88,
+      "profit_factor": 0.68,
+      "low_sample": false,
+      "open_at_cutoff": 2,
+      "open_at_cutoff_unrealised_inr": 24.21,
+      "net_incl_open_inr": -14738.75,
+      "max_drawdown_incl_open_inr": 19459.99,
+      "stops": 17,
+      "exits": {
+        "OPEN_AT_CUTOFF": 2,
+        "STOP": 17,
+        "TARGET": 21,
+        "TIME": 1
+      },
+      "data_incomplete_campaigns": 2,
+      "data_incomplete_share_pct": 4.7,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CORRELATED_LIMIT": 10,
+        "CREDIT_TOO_SMALL": 37,
+        "DOWNTREND_BLOCK": 227,
+        "EXCLUDED_STOCK_YEAR": 24,
+        "ILLIQUID": 405,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 76,
+        "UNHEDGED_SHORT": 40,
+        "UPTREND_BLOCK": 572,
+        "ZERO_SIZE": 2
+      },
+      "label": "SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign"
+    },
+    "D": {
+      "trades": 66,
+      "win_rate_pct": 75.8,
+      "net_pnl_inr": 22537.02,
+      "per_trade_inr": 341.47,
+      "costs_inr": 16910.98,
+      "max_drawdown_closed_inr": 18379.48,
+      "profit_factor": 1.44,
+      "low_sample": false,
+      "open_at_cutoff": 1,
+      "open_at_cutoff_unrealised_inr": -1459.64,
+      "net_incl_open_inr": 21077.38,
+      "max_drawdown_incl_open_inr": 20344.17,
+      "stops": 15,
+      "exits": {
+        "OPEN_AT_CUTOFF": 1,
+        "STOP": 15,
+        "TARGET": 47,
+        "TIME": 4
+      },
+      "data_incomplete_campaigns": 0,
+      "data_incomplete_share_pct": 0.0,
+      "valuation_unknown_at_cutoff": 0,
+      "blocked": {
+        "CORRELATED_LIMIT": 13,
+        "CREDIT_TOO_SMALL": 59,
+        "DOWNTREND_BLOCK": 56,
+        "ILLIQUID": 542,
+        "NO_CREDIT": 1,
+        "NO_STRIKE": 16,
+        "UNHEDGED_SHORT": 19,
+        "UPTREND_BLOCK": 170,
+        "ZERO_SIZE": 11
+      },
+      "label": "SENSITIVITY, not the primary result: a session of an open spread without a synchronized 5-minute bar is judged on the legs' daily closes instead of excluding the campaign"
+    }
+  },
+  "decision": {
+    "tests": {
+      "B": {
+        "net_above_baseline": true,
+        "drawdown_below_baseline": true,
+        "at_least_50_closed_trades": false,
+        "qualifies": false
+      },
+      "C": {
+        "net_above_baseline": true,
+        "drawdown_below_baseline": true,
+        "at_least_50_closed_trades": false,
+        "qualifies": false
+      },
+      "D": {
+        "net_above_baseline": true,
+        "drawdown_below_baseline": true,
+        "at_least_50_closed_trades": false,
+        "qualifies": false
+      },
+      "A": {
+        "net_above_baseline": true,
+        "drawdown_below_baseline": true,
+        "at_least_50_closed_trades": false,
+        "qualifies": false
+      }
+    },
+    "preferred": null,
+    "verdict": "no variant qualifies: no variant is preferred and nothing is changed"
+  },
+  "runtime_seconds": {
+    "baseline": 24.2,
+    "A": 125.2,
+    "B": 11.5,
+    "C": 12.4,
+    "D": 57.3,
+    "total": 377.3
+  },
+  "created_utc": "2026-11-26T05:19:34+00:00"
+}

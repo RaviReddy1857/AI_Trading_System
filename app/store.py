@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .models import Bar, UnhedgedShort, unhedged_short_legs
@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS backtest_runs (
 );
 CREATE TABLE IF NOT EXISTS backtest_trades (
     run_id TEXT NOT NULL, n INTEGER NOT NULL, trade_json TEXT NOT NULL, PRIMARY KEY (run_id, n)
+);
+CREATE TABLE IF NOT EXISTS lot_size_history (
+    underlying TEXT NOT NULL, expiry_month TEXT NOT NULL, lot_size INTEGER NOT NULL,
+    source TEXT NOT NULL, source_ref TEXT, imported_utc TEXT NOT NULL,
+    PRIMARY KEY (underlying, expiry_month)
 );
 CREATE TABLE IF NOT EXISTS instruments (
     underlying TEXT NOT NULL, source TEXT NOT NULL, expiry TEXT NOT NULL, lot_size INTEGER NOT NULL,
@@ -157,9 +162,14 @@ BUSY_TIMEOUT_MS = 30_000      # a writer waits this long for another process's w
 
 
 class Store:
-    def __init__(self, db_path: str | Path, live: bool = False):
+    def __init__(self, db_path: str | Path, live: bool = False, read_until: date | None = None):
         """live=True marks the live-data file: any write whose source is 'sim'
-        (or 'sim:...') is refused, so simulated rows can never land in it."""
+        (or 'sim:...') is refused, so simulated rows can never land in it.
+
+        read_until (backtests): the last IST date any price, flow, correction or corporate-action row may be
+        read for. Rows dated after it are cut in the SQL itself, so a run bounded before its holdout cannot
+        read a holdout row at all (set_read_until changes it)."""
+        self.read_until: date | None = read_until
         if str(db_path) != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.live = live
@@ -185,6 +195,20 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._db.close()
+
+    def set_read_until(self, d: date | None) -> None:
+        self.read_until = d
+
+    def _bound_utc(self) -> str | None:
+        """ISO start (UTC) of the first instant AFTER read_until (00:00 IST of the next day): bars start before it."""
+        if self.read_until is None:
+            return None
+        nxt = datetime.combine(self.read_until + timedelta(days=1), datetime.min.time(),
+                               timezone(timedelta(hours=5, minutes=30)))
+        return nxt.astimezone(timezone.utc).isoformat()
+
+    def _bound_date(self) -> str | None:
+        return None if self.read_until is None else self.read_until.isoformat()
 
     def _guard(self, source) -> None:
         if self.live and str(source).strip().lower().startswith("sim"):
@@ -313,6 +337,9 @@ class Store:
         if before is not None:
             sql += " AND start_utc < ?"
             args.append(before.isoformat())
+        if self._bound_utc() is not None:
+            sql += " AND start_utc < ?"
+            args.append(self._bound_utc())
         sql += " ORDER BY start_utc DESC"
         if limit is not None:
             sql += " LIMIT ?"
@@ -460,14 +487,15 @@ class Store:
         """Most recent first, strictly before date d."""
         with self._lock:
             rows = self._db.execute(
-                "SELECT date,fii_net_cr,dii_net_cr FROM fii_dii WHERE date < ? ORDER BY date DESC LIMIT ?",
-                (d.isoformat(), limit)).fetchall()
+                "SELECT date,fii_net_cr,dii_net_cr FROM fii_dii WHERE date < ? AND date <= ? ORDER BY date DESC LIMIT ?",
+                (d.isoformat(), self._bound_date() or "9999-12-31", limit)).fetchall()
         return [{"date": date.fromisoformat(r[0]), "fii_net_cr": r[1], "dii_net_cr": r[2]} for r in rows]
 
     def fii_dii_all(self) -> list[dict]:
         """Every stored FII/DII row, oldest first."""
         with self._lock:
-            rows = self._db.execute("SELECT date,fii_net_cr,dii_net_cr FROM fii_dii ORDER BY date").fetchall()
+            rows = self._db.execute("SELECT date,fii_net_cr,dii_net_cr FROM fii_dii WHERE date <= ? ORDER BY date",
+                                    (self._bound_date() or "9999-12-31",)).fetchall()
         return [{"date": date.fromisoformat(r[0]), "fii_net_cr": r[1], "dii_net_cr": r[2]} for r in rows]
 
     def all_events(self) -> list[dict]:
@@ -497,7 +525,7 @@ class Store:
         return added
 
     def corporate_actions(self, symbol: str | None = None, types: tuple[str, ...] | None = None) -> list[dict]:
-        sql, args = "SELECT * FROM corporate_actions WHERE 1=1", []
+        sql, args = "SELECT * FROM corporate_actions WHERE ex_date <= ?", [self._bound_date() or "9999-12-31"]
         if symbol is not None:
             sql += " AND symbol=?"
             args.append(symbol)
@@ -529,7 +557,8 @@ class Store:
     def external_bars(self, symbol: str) -> list[dict]:
         with self._lock:
             rows = self._db.execute("SELECT date,open,high,low,close,volume,source,price_basis FROM external_bars_1d "
-                                    "WHERE symbol=? ORDER BY date", (symbol,)).fetchall()
+                                    "WHERE symbol=? AND date <= ? ORDER BY date",
+                                    (symbol, self._bound_date() or "9999-12-31")).fetchall()
         return [dict(zip(("date", "open", "high", "low", "close", "volume", "source", "price_basis"), r)) for r in rows]
 
     def external_bar_summary(self) -> dict[str, tuple[str, str, int]]:
@@ -559,7 +588,8 @@ class Store:
 
     def price_corrections(self, symbol: str) -> dict[date, float]:
         with self._lock:
-            rows = self._db.execute("SELECT date, multiplier FROM price_corrections WHERE symbol=?", (symbol,)).fetchall()
+            rows = self._db.execute("SELECT date, multiplier FROM price_corrections WHERE symbol=? AND date <= ?",
+                                    (symbol, self._bound_date() or "9999-12-31")).fetchall()
         return {date.fromisoformat(d): m for d, m in rows}
 
     def replace_quality_years(self, rows: list[tuple[str, int, bool, str]], rule: str, at: datetime) -> None:
@@ -734,13 +764,27 @@ class Store:
             self._db.commit()
         return len(bars)
 
+    def replace_lot_sizes(self, rows: list[tuple[str, str, int, str, str | None]], at: datetime) -> int:
+        """Historical lot sizes, one per (underlying, contract month 'YYYY-MM'): (underlying, month, lot, source, ref)."""
+        with self._lock:
+            self._db.executemany("INSERT OR REPLACE INTO lot_size_history VALUES (?,?,?,?,?,?)",
+                                 [(u, m, int(n), src, ref, at.isoformat()) for u, m, n, src, ref in rows])
+            self._db.commit()
+        return len(rows)
+
+    def lot_size_history(self) -> dict[tuple[str, str], int]:
+        """(underlying, 'YYYY-MM') -> lot size of that month's contracts. Not a price: not bounded by read_until."""
+        with self._lock:
+            rows = self._db.execute("SELECT underlying, expiry_month, lot_size FROM lot_size_history").fetchall()
+        return {(u, m): n for u, m, n in rows}
+
     def option_bars(self, source: str, underlying: str, interval: str = "1day") -> dict[tuple, list[tuple]]:
         """Every stored bar of an underlying: (expiry, strike, right) -> [(start_utc, o, h, l, c, volume, oi)]."""
         with self._lock:
             rows = self._db.execute(
                 "SELECT expiry,strike,right,start_utc,open,high,low,close,volume,oi FROM option_bars"
-                " WHERE underlying=? AND source=? AND interval=? ORDER BY start_utc",
-                (underlying, source, interval)).fetchall()
+                " WHERE underlying=? AND source=? AND interval=? AND start_utc < ? ORDER BY start_utc",
+                (underlying, source, interval, self._bound_utc() or "9999")).fetchall()
         out: dict[tuple, list[tuple]] = {}
         for r in rows:
             out.setdefault((date.fromisoformat(r[0]), r[1], r[2]), []).append((_ts(r[3]), *r[4:]))
@@ -752,8 +796,9 @@ class Store:
         with self._lock:
             rows = self._db.execute(
                 "SELECT start_utc,open,high,low,close,volume,oi FROM option_bars WHERE underlying=? AND expiry=?"
-                " AND strike=? AND right=? AND interval=? AND source=? ORDER BY start_utc",
-                (underlying, expiry.isoformat(), float(strike), right, interval, source)).fetchall()
+                " AND strike=? AND right=? AND interval=? AND source=? AND start_utc < ? ORDER BY start_utc",
+                (underlying, expiry.isoformat(), float(strike), right, interval, source,
+                 self._bound_utc() or "9999")).fetchall()
         return [(_ts(r[0]), *r[1:]) for r in rows]
 
     # ---------------- request budget (option history) ----------------
