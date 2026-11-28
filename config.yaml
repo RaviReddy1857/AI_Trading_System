@@ -224,6 +224,55 @@ costs:
     stamp_duty_buy_pct:       {value: 0.003, source: "zerodha.com/charges; angelone.in: 0.003% on buy side", effective: "in force on 2026-11-12 (start date not stated)"}
     # Transaction charge + IPFT = 0.03553% of premium (circular total); IPFT is inside that figure.
     ipft_pct:                 {value: 0, source: "NSE circular NSE/FA/73061 dated 2026-02-27 (as given by the user; not fetched here): IPFT is included in the Rs 3,553/crore exchange charge above (0 here so it is not counted twice)", effective: "2026-03-01"}
+  # Statutory option charges BY DATE, used by backtests on real data (app/costs.py CostModel.options with dates):
+  # each sold premium pays the STT in force on the day of that sale, each side the exchange/SEBI/IPFT rate of its
+  # own day, each buy the stamp duty of its day. A date before a charge's first entry has NO known rate: the
+  # backtest makes no entry that day and reports it (COSTS_UNKNOWN_FOR_DATE). Brokerage is NOT dated: it stays
+  # the user's current plan (costs.options.brokerage_per_lot_inr, ICICI Prime 4999) on every date, labelled so.
+  # GST 18% (costs.gst_pct) has applied since 2017-07-01 (GST rollout) and is not scheduled.
+  # The newest entry of each charge must equal costs.options above (checked when the config loads).
+  # Sources were found by web search on 2026-11-28 (broker and news pages quoting the circulars and the Acts);
+  # the circulars and Acts themselves were not read here. Entries marked UNVERIFIED have a start date or
+  # value that no source stated directly.
+  options_schedule:
+    stt_sell_premium_pct:
+      # Finance Act 2016 (0.017% -> 0.05% on the premium of options sold), from 2016-06-01: UNVERIFIED start date
+      - {from: 2016-06-01, value: 0.05, source: "Finance Act 2016; 0.05% confirmed as the pre-April-2023 rate by devdiscourse.com and greaterkashmir.com (Finance Ministry clarification, March 2023); start date UNVERIFIED"}
+      # Finance Act 2023: 0.05% -> 0.0625%, from 2023-04-01 (assent 2023-03-31)
+      - {from: 2023-04-01, value: 0.0625, source: "Finance Act 2023: upstox.com, amsshardul.com, devdiscourse.com; zerodha.com/marketintel/bulletin/347967"}
+      # Finance (No.2) Act 2024 (section 98 of the Finance (No.2) Act 2004 amended): 0.0625% -> 0.1%, from 2024-10-01
+      - {from: 2024-10-01, value: 0.1, source: "Finance (No.2) Act 2024: icicidirect.com/research (new STT rules in F&O), businesstoday.in 2024-09-27, elplaw.in Budget Buzz July 2024"}
+      # Finance Act 2026: 0.10% -> 0.15% (already in costs.options above)
+      - {from: 2026-04-01, value: 0.15, source: "zerodha.com/charges; angelone.in; navia.co.in (Finance Act 2026)"}
+    exchange_txn_premium_pct:
+      # NSE equity options transaction charge before the 6% rise of Jan 2021: Rs 5,000/crore. Start UNVERIFIED (taken as 2019-01-01, the first tested year)
+      - {from: 2019-01-01, value: 0.05, source: "Rs 5,000/crore of premium: the level NSE/FA/56129 (2023-03-24) restored; in force before NSE/FA/46730 (2020-12-18); start date UNVERIFIED"}
+      # NSE/FA/46730 dated 2020-12-18: charges up 6% from 2021-01-01 to fund the IPFT (0.05% x 1.06 = 0.053%)
+      - {from: 2021-01-01, value: 0.053, source: "NSE/FA/46730 (2020-12-18), +6% from 2021-01-01 (business-standard.com 2023-03-24); 0.053% as the pre-April-2023 rate: zerodha.com/marketintel/bulletin/347967, upstox.com"}
+      # NSE/FA/56129 dated 2023-03-24: 6% rise rolled back, 0.053% -> 0.05%, from 2023-04-01
+      - {from: 2023-04-01, value: 0.05, source: "NSE/FA/56129 (2023-03-24), from 2023-04-01: archives.nseindia.com/content/circulars/FA56129.pdf; zerodha.com/marketintel/bulletin/347967"}
+      # NSE/FA/64232 (SEBI true-to-label circular of 2024-07-01): Rs 35.03 per lakh of premium each side, from 2024-10-01
+      - {from: 2024-10-01, value: 0.03503, source: "NSE/FA/64232 (Sept 2024), from 2024-10-01: nsearchives.nseindia.com/content/circulars/FA64232.pdf; business-standard.com 2024-09-27; upstox community table"}
+      # NSE/FA/73061 dated 2026-02-27: Rs 3,553/crore INCLUDING IPFT (IPFT 0 from then on, below)
+      - {from: 2026-03-01, value: 0.03553, source: "NSE/FA/73061 (2026-02-27), as given by the user; IPFT included"}
+    sebi_fee_pct:
+      # SEBI (Payment of Fees) (Amendment) Regulations 2019: Rs 15 -> Rs 10 per crore, from 2019-04-03 (Rs 15 before, from 2017)
+      - {from: 2017-06-01, value: 0.00015, source: "SEBI board, January 2017: Rs 20 -> Rs 15 per crore (business-standard.com 2017-01-14); start date UNVERIFIED"}
+      - {from: 2019-04-03, value: 0.0001, source: "NSE circular on SEBI notification SEBI/L.A.D.-N.R.O./G.N./2019/03, w.e.f. 2019-04-03 (nsearchives.nseindia.com FA40632)"}
+      # SEBI press release April 2020: broker turnover fee halved for June 2020 - March 2021. Whether ICICI passed this on is UNVERIFIED
+      - {from: 2020-06-01, value: 0.00005, source: "sebi.gov.in press release April 2020 (turnover fees 50% for 2020-06-01..2021-03-31); passed on to clients: UNVERIFIED"}
+      - {from: 2021-04-01, value: 0.0001, source: "end of the 2020-21 halving; Rs 10/crore (business-standard.com 2024; nseindia.com SEBI turnover fees page)"}
+    stamp_duty_buy_pct:
+      # Indian Stamp Act amendments (Finance Act 2019), in force 2020-07-01: uniform 0.003% of premium on the buy side.
+      # Before that, stamp duty differed by the client's state: NO rate is given, so earlier entries are refused.
+      - {from: 2020-07-01, value: 0.003, source: "Ministry of Finance press release (pib.gov.in PRID 1635399), notifications of 2020-03-30; zerodha.com/marketintel/bulletin/259741; upstox.com"}
+    ipft_pct:
+      # NSE IPFT on equity options: Rs 0.01/crore of premium before 2023-04-01, Rs 50/crore from then (NSE/FA/56129)
+      - {from: 2019-01-01, value: 0.0000001, source: "Rs 0.01/crore before NSE/FA/56129 (business-standard.com 2023-03-24); start date UNVERIFIED"}
+      - {from: 2023-04-01, value: 0.0005, source: "NSE/FA/56129 (2023-03-24): IPFT for equity options Rs 50/crore of premium from 2023-04-01"}
+      # 2024-10-01 .. 2026-02-28: Rs 50/crore kept apart from the Rs 3,503 charge (3,553 - 3,503 = 50 in NSE/FA/73061): UNVERIFIED for this window
+      - {from: 2024-10-01, value: 0.0005, source: "inferred: NSE/FA/73061 total Rs 3,553 incl. IPFT minus NSE/FA/64232 Rs 3,503 = Rs 50/crore; UNVERIFIED for 2024-10..2026-02"}
+      - {from: 2026-03-01, value: 0, source: "NSE/FA/73061: IPFT included in the exchange charge above"}
   slippage_pct:                # a setting, not a published rate: adverse move per side, % of price
     intraday_equity: 0.05
     delivery_equity: 0.05
@@ -387,6 +436,7 @@ options:
     max_requests_per_run: 1500
     daily_request_budget: 3500  # option-history requests to Breeze per day (IST), counted across runs; downloads resume the next day
     strike_search_steps: 8
+    lot_size_basis: historical  # lot of each contract's expiry month (NSE lot-size file via data/inbox); "current" = today's list, labelled
 
 # ---- Phase 9: stock option selling (monthly hedged credit spreads on F&O stocks). Core rules and backtest; ----
 # ---- signal cards, alerts and manual positions come after phase 6. ----
@@ -531,6 +581,7 @@ stock_option_selling:          # names follow section 2 of the Phase 9 specifica
   backtest:
     priority_stocks: 30         # the 30 most liquid watchlist F&O stocks (median daily traded value) are downloaded and tested
     liquidity_lookback_days: 60
+    universe: point_in_time     # reports rank stocks on the 60 sessions before the tested period; "current_2026" = before the holdout
     exit_checks: [intraday, daily]   # first = main result. intraday = synchronized 5-minute bars of every leg; daily = daily closes
     exit_on_strike_breach: true      # close at the next open when the stock closes beyond the sold strike
     capital_inr: 1000000             # capital the Phase 9 backtests run at (your stock-option capital); limits stay a % of it

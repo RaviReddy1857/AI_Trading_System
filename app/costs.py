@@ -13,10 +13,12 @@ the paise.
 """
 from __future__ import annotations
 
+import bisect
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from .config import Costs, EquityRates, OptionRates, Rate
+from .config import OPTION_SCHEDULED_CHARGES, Costs, EquityRates, OptionRates, Rate
 
 SEGMENTS = ("intraday_equity", "delivery_equity", "options")
 PAISE = Decimal("0.01")
@@ -33,6 +35,10 @@ def money(x) -> Decimal:
 
 def _pct(rate: Rate) -> Decimal:
     return Decimal(str(rate.value)) / HUNDRED
+
+
+def _pv(value: float) -> Decimal:
+    return Decimal(str(value)) / HUNDRED
 
 
 @dataclass
@@ -71,7 +77,31 @@ class CostModel:
     def info(self) -> dict:
         return {"label": self.label, "plan": self.c.plan, "compiled_on": self.c.compiled_on,
                 "verified_against_contract_note": self.c.verified_against_contract_note,
-                "slippage_pct": self.c.slippage_pct.model_dump()}
+                "slippage_pct": self.c.slippage_pct.model_dump(),
+                "option_statutory_charges": "by date (costs.options_schedule)" if self.c.options_schedule is not None
+                else "current rates (costs.options) on every date",
+                "option_brokerage": f"the user's current plan ({self.c.plan}) on every date, not a historical rate"}
+
+    # ---- dated option rates (backtests) ----
+    def option_rate(self, name: str, on: date | None) -> Decimal | None:
+        """The % rate (as a fraction) of a statutory option charge in force on `on`; `on` None = the current rate.
+        None when the schedule has no rate in force that day."""
+        sch = self.c.options_schedule
+        if on is None or sch is None or name not in OPTION_SCHEDULED_CHARGES:
+            return _pct(getattr(self.c.options, name))
+        rows = getattr(sch, name)
+        i = bisect.bisect_right([r.from_date for r in rows], on)
+        return None if i == 0 else _pv(rows[i - 1].value)
+
+    def options_missing_on(self, on: date) -> list[str]:
+        """The statutory option charges with no rate in force on `on` (empty: every charge is known)."""
+        if self.c.options_schedule is None:
+            return []
+        return [n for n in OPTION_SCHEDULED_CHARGES if self.option_rate(n, on) is None]
+
+    def on(self, d: date) -> "CostsOn":
+        """This model with every option charge priced at the rates in force on d (both sides)."""
+        return CostsOn(self, d)
 
     # ---- completeness ----
     def missing(self, segment: str) -> list[str]:
@@ -142,17 +172,45 @@ class CostModel:
         b.gst = self._gst(b)
         return b
 
-    def options(self, lots_per_leg: int, buy_premium_value, sell_premium_value) -> CostBreakdown:
-        """Round-trip charges for an option position (one buy leg and one sell leg of `lots_per_leg`)."""
+    def options(self, lots_per_leg: int, buy_premium_value, sell_premium_value,
+                buy_on: date | None = None, sell_on: date | None = None) -> CostBreakdown:
+        """Round-trip charges for an option position (one buy leg and one sell leg of `lots_per_leg`).
+        `buy_on` / `sell_on` (backtests): the day of the buy and of the sale; each statutory charge on a side is
+        priced at the rate in force that day (costs.options_schedule). None = today's rates. Brokerage is the
+        user's plan on every date. A day without a known rate raises MissingCostRates, naming it."""
         self.require("options")
         r: OptionRates = self.c.options
+
+        def rate(name: str, on: date | None) -> Decimal:
+            x = self.option_rate(name, on)
+            if x is None:
+                raise MissingCostRates(f"costs.options_schedule.{name} has no rate in force on {on}")
+            return x
+
         buy, sell = Decimal(str(buy_premium_value)), Decimal(str(sell_premium_value))
         b = CostBreakdown()
         b.brokerage = money(Decimal(str(r.brokerage_per_lot_inr.value)) * lots_per_leg * 2)
-        b.stt = money(sell * _pct(r.stt_sell_premium_pct))
-        b.exchange_txn = money(buy * _pct(r.exchange_txn_premium_pct)) + money(sell * _pct(r.exchange_txn_premium_pct))
-        b.sebi_fee = money(buy * _pct(r.sebi_fee_pct)) + money(sell * _pct(r.sebi_fee_pct))
-        b.ipft = money(buy * _pct(r.ipft_pct)) + money(sell * _pct(r.ipft_pct))
-        b.stamp_duty = money(buy * _pct(r.stamp_duty_buy_pct))
+        b.stt = money(sell * rate("stt_sell_premium_pct", sell_on))
+        b.exchange_txn = (money(buy * rate("exchange_txn_premium_pct", buy_on))
+                          + money(sell * rate("exchange_txn_premium_pct", sell_on)))
+        b.sebi_fee = money(buy * rate("sebi_fee_pct", buy_on)) + money(sell * rate("sebi_fee_pct", sell_on))
+        b.ipft = money(buy * rate("ipft_pct", buy_on)) + money(sell * rate("ipft_pct", sell_on))
+        b.stamp_duty = money(buy * rate("stamp_duty_buy_pct", buy_on))
         b.gst = self._gst(b)
         return b
+
+
+class CostsOn:
+    """A CostModel seen on one day: option charges use the rates in force on that day for both sides unless a
+    caller names the days itself. Everything else (equity charges, slippage, labels) is the model's own."""
+
+    def __init__(self, model: CostModel, d: date):
+        self._m, self.day = model, d
+
+    def __getattr__(self, name):
+        return getattr(self._m, name)
+
+    def options(self, lots_per_leg: int, buy_premium_value, sell_premium_value,
+                buy_on: date | None = None, sell_on: date | None = None) -> CostBreakdown:
+        return self._m.options(lots_per_leg, buy_premium_value, sell_premium_value,
+                               buy_on or self.day, sell_on or self.day)

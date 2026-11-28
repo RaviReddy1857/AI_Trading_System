@@ -138,3 +138,21 @@ def test_main_refuses_the_live_database_file(tmp_path):
     from app.config import ROOT
     with pytest.raises(SystemExit):
         vc.main(["--db", str(ROOT / "data" / "market_live.db"), "--out", str(tmp_path)])
+
+
+def test_render_shows_the_universe_lot_basis_costs_read_bound_and_audit():
+    m = {**vc.measures([tr(100)], Counter(), 1_000_000, 30)}
+    m.update(per_year=vc.per_year([tr(100)], 1_000_000, 30), without_best_expiry_cycle=vc.without_best_cycle([tr(100)], 1_000_000, 30),
+             contracts_wanted_but_not_stored=0, incomplete=False, contracts_not_stored=[],
+             volume_flags=vc.volume_flag_summary([tr(100)]), excluded_campaigns_listed=2)
+    rows = {k: m for k in ("baseline", "A", "B", "C", "D")}
+    rep = {"what": "x", "preregistration_commit": "6fa73df", "period": {"from": "2023-01-02", "to": "2024-12-31", "sessions": 1},
+           "holdout_start": "2026-06-08", "capital_inr": 1e6, "exit_check": "intraday", "exit_policy": "stop", "stocks": ["X"],
+           "data_quality_excluded_stock_years": [], "read_until": "2024-12-31",
+           "universe": {"basis": "point_in_time", "ranked_on_sessions_before": "2023-01-02", "f_and_o_membership": "lot history"},
+           "lot_size_coverage": {"basis": "historical", "label": "historical lot sizes", "stock_months_missing": 3},
+           "costs": {"option_statutory_charges": "by date", "option_brokerage": "plan", "decision_days_without_a_known_rate": 0},
+           "rows": rows, "portfolio_gate": {}, "sensitivity": {}, "decision": vc.decide(rows), "runtime_seconds": {}}
+    text = vc.render(rep)
+    assert "universe: point_in_time (ranked before 2023-01-02" in text and "stock-months without a lot size: 3" in text
+    assert "nothing dated after 2024-12-31 was readable" in text and "excluded campaigns listed 2" in text

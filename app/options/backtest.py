@@ -75,6 +75,7 @@ from .stock_profile import (MARKET_UNKNOWN, MARKET_WEAK, ClosedTrade, Snapshot, 
                             vix_spike_series,
                             snapshot)
 from .stock_selling import SpreadPosition, roll_choices, roll_money, trading_days_to
+from .option_history import volume_flag
 from .option_history import (ModelPrices, OptionHistory, OptionIntraday, atm_candidates, budgeted_fetcher,
                              discover_expiries, simulated_expiries, stock_iv_series)
 
@@ -253,6 +254,12 @@ class OptionTrade:
     # daily mark-to-market while open: [session, net P&L if closed at that session's leg closes, after all charges]
     marks: list = field(default_factory=list)
     mark_time: str | None = None  # OPEN_AT_CUTOFF only: time of the prices the mark uses
+    # synchronized execution: per leg, "zero" / "absent" when the bar a fill or decision used had zero or no
+    # recorded volume (None: traded volume > 0). Flags only: no rule reads them.
+    entry_volume_flags: list = field(default_factory=list)
+    exit_volume_flags: list = field(default_factory=list)
+    decision_volume_flags: list = field(default_factory=list)
+    lot_size_basis: str = ""      # historical | current | given: where this trade's lot size came from
 
 
 def synchronized_bars(leg_bars: list[list]) -> list[tuple[datetime, list]]:
@@ -368,11 +375,18 @@ class _Position:
     entry_bar: datetime | None = None    # synchronized execution: the actual first synchronized entry bar (its start)
     max_loss_inr: float | None = None    # recomputed from the actual entry fills (None: the signal's estimate)
     marks: list = field(default_factory=list)   # [(session, mark-to-market net P&L, time of its prices)] while open
+    entry_vol: list = field(default_factory=list)       # volume flags of the entry bar's legs (synchronized execution)
+    decision_vol: list = field(default_factory=list)    # volume flags of the bar that decided the pending exit
 
 
 class OptionEngine:
+    # defaults for an engine built without __init__ (tests stub one): today's lots, undated costs
+    lot_basis = "current"
+    dated_costs = False
+
     def __init__(self, settings: Settings, store: Store, source: str, prices, base: Engine | None = None,
-                 lot_sizes: dict[str, int] | None = None, intraday: OptionIntraday | None = None):
+                 lot_sizes: dict[str, int] | None = None, intraday: OptionIntraday | None = None,
+                 lot_basis: str | None = None):
         self.s, self.store, self.source, self.prices = settings, store, source, prices
         self.intraday = intraday         # 5-minute option bars (exit_check "intraday"); None = not available
         # SENSITIVITY ONLY (never the primary result): a session of an open spread without a synchronized bar
@@ -385,6 +399,22 @@ class OptionEngine:
         self.kinds = {i.symbol: i.kind for i in settings.watchlist}
         book = InstrumentBook(store, source, max_age_days=36500)      # any stored list: backtests are not live decisions
         self._lots = lot_sizes if lot_sizes is not None else {u: book.nearest_lot_size(u) for u in book.underlyings()}
+        # Lot size of each contract: "given" (a caller's table, tests), "current" (today's instrument list for every
+        # expiry) or "historical" (the lot of the contract's expiry month from lot_size_history; none: LOT_SIZE_UNKNOWN).
+        if lot_sizes is not None:
+            self.lot_basis = "given"
+        elif lot_basis is not None:
+            self.lot_basis = lot_basis
+        elif source == "sim":
+            self.lot_basis = "current"                  # simulated contracts: the sim list is the only one
+        else:
+            self.lot_basis = settings.options.backtest.lot_size_basis
+        self._lot_hist = store.lot_size_history() if self.lot_basis == "historical" else {}
+        # statutory option charges at the rates of each trade's own dates (real data with a schedule only)
+        self.dated_costs = source != "sim" and settings.costs is not None and settings.costs.options_schedule is not None
+        self.costs_unknown_days: set[date] = set()      # decision days without a known rate for every charge
+        # every campaign left out as data-incomplete, and every synchronized entry not made, with the reason
+        self.exclusion_log: list[dict] = []
         ref = self.base.daily(self.o.iv_reference_symbol)
         self._ref_iv = {bar_date(b): b.close for b in ref}
         self._iv: dict[str, tuple[list[date], list[float]]] = {}
@@ -435,7 +465,44 @@ class OptionEngine:
 
     # ---- inputs ----
     def lot_size(self, sym: str) -> int | None:
+        """Today's lot size (or the given table's): whether the underlying has option contracts at all."""
         return self._lots.get(sym)
+
+    def lot_size_on(self, sym: str, expiry: date) -> int | None:
+        """The lot size of the contract expiring on `expiry`: historical basis = that expiry month's lot from
+        lot_size_history (None when the file has no row for it); otherwise today's / the given lot."""
+        if self.lot_basis == "historical":
+            return self._lot_hist.get((sym, expiry.strftime("%Y-%m")))
+        return self.lot_size(sym)
+
+    def lot_size_coverage(self, syms: list[str], sessions: list[date]) -> dict:
+        """Which (stock, expiry month) of the tested period have no historical lot size. Expiries counted: the
+        monthly expiries from the first tested session to 70 days after the last (the ones a run can trade)."""
+        out = {"basis": self.lot_basis,
+               "label": {"historical": "historical lot sizes per expiry month (lot_size_history)",
+                         "current": "CURRENT LOT SIZES (today's instrument list) for every past expiry - not historical",
+                         "given": "lot sizes given by the caller"}[self.lot_basis],
+               "months_without_lot_size": {}}
+        if self.lot_basis != "historical" or not sessions:
+            return out
+        last = sessions[-1] + timedelta(days=70)
+        for sym in syms:
+            months = sorted({e.strftime("%Y-%m") for e, k in self.expiries(sym)
+                             if k == "monthly" and sessions[0] <= e <= last})
+            miss = [m for m in months if (sym, m) not in self._lot_hist]
+            if miss:
+                out["months_without_lot_size"][sym] = miss
+        out["stock_months_missing"] = sum(len(v) for v in out["months_without_lot_size"].values())
+        out["history_rows_stored"] = len(self._lot_hist)
+        return out
+
+    def costs_known(self, d: date) -> bool:
+        """Every statutory option charge has a rate in force on d (always True without a dated schedule)."""
+        return not self.dated_costs or not self.costs.options_missing_on(d)
+
+    def costs_on(self, d: date):
+        """The cost model at the rates in force on d (dated schedule), else the model itself."""
+        return self.costs.on(d) if self.dated_costs else self.costs
 
     def expiries(self, sym: str) -> list[tuple[date, str]]:
         """Stored expiries. Stock monthly contracts expire with the index monthly contract, so a stock
@@ -582,8 +649,7 @@ class OptionEngine:
         kind = self.kinds.get(sym, "stock")
         cfg = self.s.option_underlying(sym)
         iv, rank = self.iv_at(sym, d)
-        lot = self.lot_size(sym)
-        exps = tuple(ExpiryInfo(e, k, lot) for e, k in self.expiries(sym) if e >= d)[:8]
+        exps = tuple(ExpiryInfo(e, k, self.lot_size_on(sym, e)) for e, k in self.expiries(sym) if e >= d)[:8]
         # Decided at the options' close (15:30 before 3 Aug 2026; 15:40 after): the underlying's official close
         # (15:35) and the options' daily close, volume and open interest (final at 15:40) are all known then; the
         # fills are at the next session's open, as before (review fix, 2026-11-17).
@@ -592,7 +658,7 @@ class OptionEngine:
             underlying=sym, kind=kind, asof=asof, regime=self.base.regime.at_close(d).regime, spot=spot,
             expiries=exps, quotes=HistoryQuotes(self.prices, sym, d, spot, cfg.backtest_strike_step if cfg else None,
                                                 asof=asof),
-            costs=self.costs, capital_inr=self.s.account.capital_inr, rate=self.rate,
+            costs=self.costs_on(d), capital_inr=self.s.account.capital_inr, rate=self.rate,
             dividend=(cfg.dividend_yield_pct if cfg else 0.0) / 100.0, iv_reference_pct=iv, iv_rank=rank,
             trigger=trigger, allowed_kinds=tuple(cfg.expiries) if cfg else ("monthly",), margin=None,
             require_margin=False, historical=True, max_spread_pct=self.o.chain.max_spread_pct,
@@ -643,7 +709,7 @@ class OptionEngine:
                for leg, f in zip(pos.legs, pos.fills)]
         kind = "credit" if sig.direction == "SPREAD" else "debit"
         budget = self.s.account.capital_inr * self.s.stock_option_selling.max_risk_per_position_pct / 100.0
-        n, legs_n, pay = size_spread(kind, one, pos.legs[0].lot_size, self.costs, budget, max_lots=lots)
+        n, legs_n, pay = size_spread(kind, one, pos.legs[0].lot_size, self.costs_on(pos.entry_d), budget, max_lots=lots)
         if n == 0:
             skipped[ZERO_SIZE + "_AT_FILL"] += 1
             return None
@@ -663,11 +729,13 @@ class OptionEngine:
             skipped["NO_NEXT_BAR"] += 1
             return None
         sync = self._sync_bars(sym, sig.legs, d)
-        if sync is None:
-            skipped["5_MINUTE_BARS_NOT_STORED_AT_ENTRY"] += 1
-            return None
         if not sync:
-            skipped["NO_SYNCHRONIZED_BAR_AT_ENTRY"] += 1
+            why = "5_MINUTE_BARS_NOT_STORED_AT_ENTRY" if sync is None else "NO_SYNCHRONIZED_BAR_AT_ENTRY"
+            skipped[why] += 1
+            self.exclusion_log.append({"kind": "entry_not_made", "symbol": sym, "variant": variant,
+                                       "expiry": sig.legs[0].expiry.isoformat(), "entry_date": d.isoformat(),
+                                       "signal_id": sig.signal_id, "reason": why, "session": d.isoformat(),
+                                       "legs": self._leg_detail(sym, sig.legs, d)})
             return None
         start, bars = sync[0]
         fills = self._try_fill(sig, [b.open for b in bars], skipped)
@@ -675,7 +743,17 @@ class OptionEngine:
             return None
         pos = _Position(sig, list(sig.legs), fills, d, i, variant)
         pos.last_bar = pos.entry_bar = start
+        pos.entry_vol = [volume_flag(b) for b in bars]
         return self._sized(pos, skipped)
+
+    def _leg_detail(self, sym: str, legs, d: date) -> list[dict]:
+        """Per leg on session d: its 5-minute bars as stored (None = not stored / outside the stored window)."""
+        out = []
+        for leg in legs:
+            bars = self.intraday.session(sym, leg.expiry, leg.strike, leg.right, d) if self.intraday is not None else None
+            out.append({"leg": f"{leg.action} {leg.strike:g}{leg.right} {leg.expiry.isoformat()}",
+                        "bars_in_session": None if bars is None else len(bars)})
+        return out
 
     def _try_fill(self, sig: Signal, opens: list[float], skipped: Counter) -> list[Decimal] | None:
         """Entry fills (after slippage) at the given opening prices, or None when the price has already
@@ -702,10 +780,12 @@ class OptionEngine:
 
     def _close(self, pos: _Position, sym: str, d: date, raw_exit: list[float], at_open: bool, reason: str,
                strategy: OptionStrategy, exit_check: str = "daily", basis: str = "",
-               exit_dt: datetime | None = None) -> OptionTrade:
+               exit_dt: datetime | None = None, exit_volume: list | None = None) -> OptionTrade:
         gross = Decimal(0)
         total = CostBreakdown()
         legs_out, exit_net = [], Decimal(0)
+        entry_day = pos.entry_bar.astimezone(IST).date() if pos.entry_bar is not None else pos.entry_d
+        exit_day = (exit_dt.astimezone(IST).date() if exit_dt is not None else d)
         for leg, fill, raw in zip(pos.legs, pos.fills, raw_exit):
             side = "BUY" if leg.action == "SELL" else "SELL"
             out = self.costs.fill_price("options", raw, side)
@@ -717,7 +797,11 @@ class OptionEngine:
                 buy_v, sell_v = money(fill * q), money(out * q)
                 exit_net += out
             gross += sell_v - buy_v
-            add_costs(total, self.costs.options(leg.lots, buy_v, sell_v))
+            if self.dated_costs:     # a sold leg is sold at entry and bought at exit; a bought leg the other way round
+                buy_on, sell_on = (exit_day, entry_day) if leg.action == "SELL" else (entry_day, exit_day)
+                add_costs(total, self.costs.options(leg.lots, buy_v, sell_v, buy_on=buy_on, sell_on=sell_on))
+            else:
+                add_costs(total, self.costs.options(leg.lots, buy_v, sell_v))
             legs_out.append({"action": leg.action, "right": leg.right, "strike": leg.strike,
                              "expiry": leg.expiry.isoformat(), "lots": leg.lots, "lot_size": leg.lot_size,
                              "entry_price": float(fill), "exit_price": float(out)})
@@ -729,7 +813,7 @@ class OptionEngine:
                         Decimal(0))
             sell_v = sum((Decimal(str(x["exit_price"])) * x["lots"] * x["lot_size"] for x in legs_out if x["action"] == "BUY"),
                          Decimal(0))
-            liq = float(self.costs.options(pos.legs[0].lots, money(buy_v), money(sell_v)).total)
+            liq = float(self.costs_on(exit_day).options(pos.legs[0].lots, money(buy_v), money(sell_v)).total)
         t_exit = exit_dt or (datetime.combine(d, time(9, 15), IST).astimezone(timezone.utc) if at_open else session_end(d))
         return OptionTrade(
             strategy_id=strategy.id, strategy_version=strategy.version, variant=pos.variant, symbol=sym,
@@ -748,7 +832,9 @@ class OptionEngine:
             entry_conditions=dict(sig.details.get("entry_conditions") or {}),
             campaign_id=pos.campaign_id or sig.signal_id, roll_no=pos.roll_no,
             max_profit_inr=sig.details.get("max_profit_inr"), exit_check=exit_check, exit_basis=basis,
-            liquidation_costs_inr=liq)
+            liquidation_costs_inr=liq, entry_volume_flags=list(pos.entry_vol),
+            exit_volume_flags=list(exit_volume or []), decision_volume_flags=list(pos.decision_vol),
+            lot_size_basis=self.lot_basis)
 
     def _mark(self, pos: _Position, sym: str, d: date, strategy: OptionStrategy, sync: bool = False) -> None:
         """The open position's net P&L if it were closed at the session's mark (exit slippage and every
@@ -842,11 +928,13 @@ class OptionEngine:
                     rolled = self._sized(_Position(new, list(new.legs), fills, d, i, pos.variant), Counter())
                     if rolled is not None:            # re-sized at its actual fill; zero lots: no roll
                         rolled.last_bar = rolled.entry_bar = s4
+                        rolled.entry_vol = [volume_flag(b) for b in b4[len(pos.legs):]]
                         start, bars = s4, b4[:len(pos.legs)]
                 break
         yield (start, FILL)
         done = self._close(pos, sym, d, [b.open for b in bars], False, "ROLLED" if rolled is not None else reason,
-                           strategy, "intraday", pos.pending_basis, exit_dt=start)
+                           strategy, "intraday", pos.pending_basis, exit_dt=start,
+                           exit_volume=[volume_flag(b) for b in bars])
         if rolled is not None:
             rolled.campaign_id, rolled.roll_no = done.campaign_id, pos.roll_no + 1
             rolled.realised = pos.realised + done.net_pnl
@@ -858,8 +946,16 @@ class OptionEngine:
         """A pending entry of session d on synchronized bars (a generator): it yields the moment of the
         fill - the first bar in which every leg traded, or the session's open when there is none and the
         entry is not made - and returns the position or None."""
-        sync = self._sync_bars(sym, sig.legs, d) if not check_hedged(sig.legs or ()) else None
-        yield (sync[0][0] if sync else daily_start(d), FILL)
+        unhedged = bool(check_hedged(sig.legs or ()))
+        sync = self._sync_bars(sym, sig.legs, d) if not unhedged else None
+        if sync:
+            yield (sync[0][0], FILL)
+        elif unhedged:
+            yield (daily_start(d), FILL)                 # known from the signal itself
+        else:
+            # No bar of the session in which every leg traded: that is known only when the session ends, so the
+            # entry keeps its reservation in the portfolio book until the close (review fix, 2026-11-28).
+            yield (session_end(d), DECIDE)
         before = Counter(skipped)
         pos = self._enter_sync(sig, sym, d, i, variant, skipped)
         if row is not None:
@@ -898,7 +994,7 @@ class OptionEngine:
                 return
             now.append(bar.close)
         fp = lambda px, side: float(self.costs.fill_price("options", px, side))
-        m = roll_money(self.costs, held, fp(bars[0].close, "BUY"), fp(bars[1].close, "SELL"), new,
+        m = roll_money(self.costs_on(d), held, fp(bars[0].close, "BUY"), fp(bars[1].close, "SELL"), new,
                        fp(now[0], "SELL"), fp(now[1], "BUY"))
         limit = strategy.params.roll.min_roll_net_credit_pct_of_width
         if m["roll_net_credit_pct_of_width"] is None or not m["roll_net_credit_pct_of_width"] > limit:
@@ -924,9 +1020,11 @@ class OptionEngine:
         t_open, t_close, five = daily_start(d), session_end(d), timedelta(minutes=5)
         sync = self._sync_bars(sym, pos.legs, d)
         if sync is None:
-            yield (t_open, FILL)
+            # not stored for some leg: the position is kept (and reserved) until the session's close
+            yield (t_close, DECIDE)
             skipped["DATA_INCOMPLETE:5_MINUTE_BARS_NOT_STORED"] += 1
-            return ("incomplete",)
+            return ("incomplete", {"reason": "5_MINUTE_BARS_NOT_STORED", "session": d.isoformat(),
+                                   "legs": self._leg_detail(sym, pos.legs, d)})
         gaps = self._leg_gaps(sym, pos.legs, d)
         opened_here = pos.entry_d == d and pos.last_bar is not None
         if opened_here:
@@ -949,27 +1047,42 @@ class OptionEngine:
                 reason, k, cost = hit
                 yield (usable[k][0] + five, DECIDE)
                 pos.pending_exit, pos.pending_basis = reason, "synchronized 5-minute bar"
+                pos.decision_vol = [volume_flag(b) for b in usable[k][1]]
                 if reason == "STOP" and policy == "roll_rules":
                     self._sync_roll_decision(pos, sym, d, usable[k][0], usable[k][1], cost, strategy, ctx_prev)
                 return (yield from self._sync_exit(pos, sym, d, i, usable, k + 1, reason, strategy))
-            yield (gaps[0], FILL)
+            # a leg without a trade in bar gaps[0] is known at that bar's END, not its start
+            yield (gaps[0] + five, DECIDE)
             skipped["DATA_INCOMPLETE:MISSING_LEG_BAR"] += 1
             if not self.sync_missing_at_daily_close:
-                return ("incomplete",)
+                per = []
+                for leg in pos.legs:
+                    lb = self.intraday.session(sym, leg.expiry, leg.strike, leg.right, d) or []
+                    per.append({"leg": f"{leg.action} {leg.strike:g}{leg.right} {leg.expiry.isoformat()}",
+                                "has_bar": any(b.start == gaps[0] for b in lb)})
+                return ("incomplete", {"reason": "MISSING_LEG_BAR", "session": d.isoformat(),
+                                       "bar_start_ist": gaps[0].astimezone(IST).strftime("%Y-%m-%d %H:%M"),
+                                       "legs": per})
             missing_leg = True                               # sensitivity run: judged at the daily closes below
         if (not sync and not opened_here) or missing_leg:
             if not missing_leg:
-                yield (t_open, FILL)
+                # no bar in which every leg traded: known only when the session ends
+                yield (t_close, DECIDE)
                 skipped["DATA_INCOMPLETE:NO_SYNCHRONIZED_BAR_IN_SESSION"] += 1
             if not self.sync_missing_at_daily_close:
-                return ("incomplete",)
+                return ("incomplete", {"reason": "NO_SYNCHRONIZED_BAR_IN_SESSION", "session": d.isoformat(),
+                                       "legs": self._leg_detail(sym, pos.legs, d)})
             # sensitivity run: the session is judged at the legs' daily closes; an exit decided there is still
             # filled at the next session's first synchronized bar. No daily bar for a leg: incomplete after all.
             yield (t_close, DECIDE)
             daily = self._leg_bars(sym, pos.legs, d)
             nxt = self.base.next_session(d)
             if daily is None or pos.pending_exit or d >= last_allowed or nxt is None or nxt > expiry:
-                return ("incomplete",) if daily is None or d >= last_allowed or nxt is None or nxt > expiry else ("hold",)
+                if daily is None or d >= last_allowed or nxt is None or nxt > expiry:
+                    return ("incomplete", {"reason": "SENSITIVITY_NO_DAILY_CLOSE_TO_JUDGE" if daily is None
+                                           else "SENSITIVITY_SESSION_AT_CUTOFF_OR_EXPIRY", "session": d.isoformat(),
+                                           "legs": self._leg_detail(sym, pos.legs, d)})
+                return ("hold",)
             cost = sum((1 if leg.action == "SELL" else -1) * b.close for leg, b in zip(pos.legs, daily))
             never = getattr(strategy, "exit_policy", "stop") == "roll_always"
             if cost <= sig.target:
@@ -986,6 +1099,7 @@ class OptionEngine:
             reason, k, cost = hit
             yield (sync[k][0] + five, DECIDE)              # decided at this bar's close, on what is known then
             pos.pending_exit, pos.pending_basis = reason, "synchronized 5-minute bar"
+            pos.decision_vol = [volume_flag(b) for b in sync[k][1]]
             if reason == "STOP" and policy == "roll_rules":
                 self._sync_roll_decision(pos, sym, d, sync[k][0], sync[k][1], cost, strategy, ctx_prev)
             if k + 1 < len(sync):
@@ -1002,10 +1116,10 @@ class OptionEngine:
         basis = "rule at the close"
         if d >= expiry or nxt is None or nxt > expiry:
             return ("trade", self._close(pos, sym, d, mark, False, "EXPIRY_EXIT", strategy, "intraday", basis,
-                                         exit_dt=at_close), None)
+                                         exit_dt=at_close, exit_volume=[volume_flag(b) for b in last]), None)
         if d >= last_allowed:
             return ("trade", self._close(pos, sym, d, mark, False, self._cutoff_reason(strategy), strategy, "intraday", basis,
-                                         exit_dt=at_close), None)
+                                         exit_dt=at_close, exit_volume=[volume_flag(b) for b in last]), None)
         cost = sum(s * c for s, c in zip(signs, mark))
         credit = float(sum((f * s for f, s in zip(pos.fills, signs)), Decimal(0)))
         side = 0 if pos.legs[0].right == "PE" else 1
@@ -1430,8 +1544,14 @@ class OptionEngine:
                             starting.append((self._manage_sync(r[2], sym, d, i, last_allowed, strategy, skipped, bar.close,
                                                                alerts, ctx_now, ctx_prev), r[2]))
                     elif r[0] == "incomplete":
-                        incomplete.add(pos.campaign_id or pos.sig.signal_id)
+                        cid = pos.campaign_id or pos.sig.signal_id
+                        incomplete.add(cid)
                         positions = [p for p in positions if p is not pos]
+                        self.exclusion_log.append({
+                            "kind": "campaign_excluded", "symbol": sym, "variant": variant, "campaign_id": cid,
+                            "expiry": pos.legs[0].expiry.isoformat(), "roll_no": pos.roll_no,
+                            "entry_date": (pos.entry_bar.astimezone(IST).date() if pos.entry_bar else pos.entry_d).isoformat(),
+                            **(r[1] if len(r) > 1 else {"reason": "UNKNOWN"})})
             for pos in positions:                                 # daily mark-to-market of what stays open
                 self._mark(pos, sym, d, strategy, sync)
             publish()                                             # today's fills and exits, before any later decision
@@ -1441,6 +1561,17 @@ class OptionEngine:
             if replay is not None:                               # the same entries as a recorded run
                 pending += [(sig, None) for sig in replay.get(d, ())]
                 continue
+            if not self.costs_known(d):
+                # a statutory option charge has no rate in force that day (costs.options_schedule): no entry, never a guess
+                self.costs_unknown_days.add(d)
+                if baseline:
+                    for item in schedule.get(d, ()):
+                        attempted.add(d)
+                        scheduled(d, item).update(result="skipped", reason="COSTS_UNKNOWN_FOR_DATE")
+                        skipped["NO_SIGNAL:COSTS_UNKNOWN_FOR_DATE"] += 1
+                elif not (positions or pending):
+                    skipped["NO_SIGNAL:COSTS_UNKNOWN_FOR_DATE"] += 1
+                continue
             # ---- baseline: the fixed schedule, one attempt each, never retried ----
             if baseline:
                 for item in schedule.get(d, ()):
@@ -1449,7 +1580,7 @@ class OptionEngine:
                     ctx = self.context(strategy, sym, d, bar.close, variant, None, recent(i), closed())
                     if item is not None:
                         ctx = replace(ctx, expiries=tuple(x for x in ctx.expiries if x.expiry == item[0])
-                                      or (ExpiryInfo(item[0], item[1], self.lot_size(sym)),))
+                                      or (ExpiryInfo(item[0], item[1], self.lot_size_on(sym, item[0])),))
                     out = strategy.evaluate(ctx)
                     if not out:
                         reasons = [r.split(":")[0] for r in strategy.last_no_trade] or ["NO_SIGNAL"]
@@ -1567,6 +1698,17 @@ def compare(strategy_stats: dict, baseline_stats: dict) -> dict:
             "baseline_profit_factor": baseline_stats["profit_factor"], "verdict": verdict}
 
 
+def volume_flag_summary(trades: list) -> dict:
+    """How many trades had a fill or deciding 5-minute bar with zero or no recorded volume on some leg (flags only)."""
+    def flagged(xs, kind):
+        return any(x == kind for x in (xs or []))
+    out = {"trades": len(trades)}
+    for part in ("entry", "exit", "decision"):
+        for kind in ("zero", "absent"):
+            out[f"{part}_bar_{kind}_volume"] = sum(1 for t in trades if flagged(getattr(t, f"{part}_volume_flags", []), kind))
+    return out
+
+
 def baseline_variants(strategy: OptionStrategy) -> list[str]:
     if strategy.id == "reversal_put_spread":
         return ["baseline:PE"]
@@ -1599,7 +1741,9 @@ def run_option_backtest(settings: Settings, store: Store, source: str, strategy:
     notes_lot = {sym: eng.lot_size(sym) for sym in syms}
     by_mode: dict[str, tuple] = {}
     portfolio_stats: dict[str, dict] = {}
+    audits: dict[str, list] = {}
     for mode in exit_checks:
+        eng.exclusion_log = []
         m_trades: list[OptionTrade] = []
         m_base: list[OptionTrade] = []
         m_skipped, m_base_skipped = Counter(), Counter()
@@ -1616,6 +1760,7 @@ def run_option_backtest(settings: Settings, store: Store, source: str, strategy:
         for ts in (m_trades, m_base):
             ts.sort(key=lambda t: (t.exit_time, t.symbol, t.variant))
         by_mode[mode] = (m_trades, m_base, m_skipped, m_base_skipped, m_log)
+        audits[mode] = list(eng.exclusion_log)
     trades, base_trades, skipped, base_skipped, schedule_log = by_mode[exit_checks[0]]
     overall, base_overall = option_stats(trades, cap, cfg.min_trades), option_stats(base_trades, cap, cfg.min_trades)
     both_ways = {}
@@ -1654,6 +1799,16 @@ def run_option_backtest(settings: Settings, store: Store, source: str, strategy:
         "valuation_incomplete": {"strategy": skipped.get("OPEN_AT_CUTOFF_VALUATION_UNKNOWN", 0),
                                  "baseline": base_skipped.get("OPEN_AT_CUTOFF_VALUATION_UNKNOWN", 0)},
         "portfolio_limits": portfolio_stats or None,
+        # every campaign left out as data-incomplete (and every synchronized entry not made): symbol, expiry, entry
+        # date, variant, session and which leg had no bar
+        "exclusion_audit": audits,
+        "volume_flags": {mode: volume_flag_summary(mt + mb) for mode, (mt, mb, *_) in by_mode.items()},
+        "lot_size_coverage": eng.lot_size_coverage(syms, dev),
+        "costs_unknown_days": {"days": len(eng.costs_unknown_days),
+                               "first": min(eng.costs_unknown_days).isoformat() if eng.costs_unknown_days else None,
+                               "last": max(eng.costs_unknown_days).isoformat() if eng.costs_unknown_days else None,
+                               "note": "decision days with no statutory option rate in force (costs.options_schedule): "
+                                       "no entry was made on them"},
         "exit_check": exit_checks[0], "exit_check_label": EXIT_CHECK_LABEL[exit_checks[0]],
         "exit_check_comparison": both_ways,
         "symbols": len(syms), "underlyings": syms, "lot_sizes": notes_lot,
@@ -1834,7 +1989,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     settings = load_settings()
     live = args.source == "breeze"
-    store = Store(settings.path(settings.storage.db_path_live if live else settings.storage.db_path_sim), live=live)
+    hold_start = settings.backtest.holdout_start.get("1day")
+    # real data: nothing on or after the holdout start can be read at all (Store read bound; review fix 2026-11-28)
+    store = Store(settings.path(settings.storage.db_path_live if live else settings.storage.db_path_sim), live=live,
+                  read_until=hold_start - timedelta(days=1) if live and hold_start else None)
     base = Engine(settings, store, args.source, calendar=load_calendar(settings, store))
     strategies = build_option_strategies(settings, args.strategy)
     if live:
@@ -1866,7 +2024,8 @@ def main(argv: list[str] | None = None) -> int:
             today = utcnow().astimezone(IST).date()
             book.save(sim_specs({k: v for k, v in last.items() if v}, today, base.calendar, utcnow(),
                                 {s for s, c in settings.options.underlyings.items() if "weekly" in c.expiries}))
-    eng = OptionEngine(settings, store, args.source, prices, base)
+    # a download needs today's lot sizes (a superset of the contracts); a report uses options.backtest.lot_size_basis
+    eng = OptionEngine(settings, store, args.source, prices, base, lot_basis="current" if args.download else None)
     for st in strategies:
         res = run_option_backtest(settings, store, args.source, st, prices, args.underlyings, engine=eng)
         print_report(res["report"], args.source)

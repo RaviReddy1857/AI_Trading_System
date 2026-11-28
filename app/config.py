@@ -350,6 +350,37 @@ class OptionRates(StrictModel):
     ipft_pct: Rate
 
 
+class DatedRate(StrictModel):
+    """A statutory rate in force from `from_date` until the next entry of the same charge."""
+    from_date: _date = Field(alias="from")
+    value: float = Field(ge=0)
+    source: str
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+OPTION_SCHEDULED_CHARGES = ("stt_sell_premium_pct", "exchange_txn_premium_pct", "sebi_fee_pct",
+                            "stamp_duty_buy_pct", "ipft_pct")
+
+
+class OptionRateSchedule(StrictModel):
+    """Statutory option charges by date (backtests on real data). Brokerage is not here: it is the user's plan
+    (costs.options.brokerage_per_lot_inr), applied to every date and labelled so. A date before a charge's first
+    entry has no known rate: a backtest makes no entry on it and reports the date (never a guess)."""
+    stt_sell_premium_pct: list[DatedRate]
+    exchange_txn_premium_pct: list[DatedRate]
+    sebi_fee_pct: list[DatedRate]
+    stamp_duty_buy_pct: list[DatedRate]
+    ipft_pct: list[DatedRate]
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "OptionRateSchedule":
+        for name in OPTION_SCHEDULED_CHARGES:
+            days = [r.from_date for r in getattr(self, name)]
+            if not days or days != sorted(days) or len(set(days)) != len(days):
+                raise ValueError(f"costs.options_schedule.{name} must list dated rates in date order, each date once")
+        return self
+
+
 class Slippage(StrictModel):
     """Adverse slippage per side, % of price. A setting, not a published rate."""
     intraday_equity: float = Field(0.05, ge=0, le=5)
@@ -370,7 +401,22 @@ class Costs(StrictModel):
     intraday_equity: EquityRates
     delivery_equity: EquityRates
     options: OptionRates
+    # statutory option charges by date for backtests (None: every date uses costs.options)
+    options_schedule: OptionRateSchedule | None = None
     slippage_pct: Slippage = Slippage()
+
+    @model_validator(mode="after")
+    def _schedule_ends_at_current(self) -> "Costs":
+        """The newest scheduled rate of each charge must be the current rate in costs.options, so a live estimate
+        and a backtest of today agree."""
+        if self.options_schedule is None:
+            return self
+        for name in OPTION_SCHEDULED_CHARGES:
+            cur = getattr(self.options, name).value
+            last = getattr(self.options_schedule, name)[-1].value
+            if cur is not None and abs(cur - last) > 1e-12:
+                raise ValueError(f"costs.options_schedule.{name}: newest rate {last} differs from costs.options.{name} {cur}")
+        return self
 
     @field_validator("gst_on")
     @classmethod
@@ -620,6 +666,11 @@ class OptionBacktest(StrictModel):
     # option-history download stops when the day's count reaches it and resumes on a later day.
     daily_request_budget: int = Field(3500, ge=0, le=20000)
     strike_search_steps: int = Field(8, ge=1, le=30)       # how far the short-strike search may walk
+    # Lot size of each contract in backtests on real data: "historical" = the lot valid for the contract's expiry
+    # month (lot_size_history, imported from an NSE lot-size file in data/inbox; a month without one gives no entry,
+    # LOT_SIZE_UNKNOWN, and is listed in the report); "current" = today's instrument list for every past expiry
+    # (labelled CURRENT LOT SIZES in the report). Downloads always use "current" (they need a superset of contracts).
+    lot_size_basis: Literal["historical", "current"] = "historical"
 
 
 class Options(StrictModel):
@@ -665,6 +716,11 @@ class StockSellingBacktest(StrictModel):
     """Backtest and option-history download of stock option selling."""
     priority_stocks: int = Field(30, ge=1, le=250)      # the N most liquid F&O stocks are downloaded and tested
     liquidity_lookback_days: int = Field(60, ge=5, le=500)   # liquidity = median daily traded value over these sessions
+    # Which stocks a REPORT ranks and tests (portfolio tie order follows the ranking): "point_in_time" = ranked by
+    # median traded value over the liquidity_lookback_days sessions BEFORE the tested period's first session;
+    # "current_2026" = ranked before the holdout start (the list the history was downloaded for). Downloads keep
+    # current_2026.
+    universe: Literal["point_in_time", "current_2026"] = "point_in_time"
     # Execution: "intraday" = synchronized 5-minute bars of every leg (entry, stop, target and every fill; no stale
     # price, no daily fallback; a campaign with a missing bar is data-incomplete and left out) or "daily" = daily
     # closes with fills at the next session's open. The first one is the main result; reports show both.

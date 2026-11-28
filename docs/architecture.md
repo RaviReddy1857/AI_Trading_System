@@ -272,6 +272,7 @@ A strategy must be a pure function of its context: same input, same output, no n
 | `option_bars` | 4 | underlying, expiry, strike, right, interval, source, start_utc, o/h/l/c, volume, oi. Breeze provides historical option prices (trades only, no bid/ask): downloaded per contract on demand |
 | `option_fetch_log` | 4 | underlying, expiry, strike, right, interval, source, fetched_utc, rows: every contract asked for, also when nothing came back, so it is not asked for twice |
 | `option_expiries`, `option_expiry_misses` | 4 | underlying, source, expiry, kind (weekly/monthly): expiry dates of EXPIRED contracts, found from the option history itself; and the weeks/months searched without a result |
+| `lot_size_history` | 9 | underlying, expiry_month (YYYY-MM), lot_size, source, source_ref, imported_utc: the lot of each contract month, from an NSE lot-size file in data/inbox (option backtests with `options.backtest.lot_size_basis: historical`; a month without a row = LOT_SIZE_UNKNOWN, no entry) |
 | `instruments` | 4 | underlying, source, expiry, lot_size, kind (weekly/monthly), strikes_json, as_of_utc (current contracts, read from the broker's list; replaced on each refresh) |
 | `margins` | 4 | underlying, structure (CREDIT_SPREAD/IRON_CONDOR), width, margin_per_lot_inr, as_of (entered by the user) |
 | `signals` | 6 | signal_id, created, strategy id/version, symbol, trade_type, pool, status, valid_until, score, signal_json, decision_json, card_json (never edited; INSERT OR IGNORE) |
@@ -294,6 +295,10 @@ A strategy must be a pure function of its context: same input, same output, no n
 
 There is one SQLite file per feed mode, `data/market_sim.db` and `data/market_live.db` (`storage.db_path_sim` / `db_path_live`, chosen from `feed.mode`).
 The live file refuses any row whose source is `sim`.
+A `Store(..., read_until=d)` (backtests, 2026-11-28) cuts every price, option-bar, FII/DII, price-correction, external-bar and
+corporate-action read at IST date d in the SQL itself (and rows a fetcher returns in the same run), so a run bounded before
+its holdout cannot read a holdout row. The option and Phase 9 runners bound the store at the day before
+`backtest.holdout_start.1day`; the 2023-2024 variant comparison at 2024-12-31. Cash backtests (`app/backtest.py`) are not bounded.
 All timestamps are stored in UTC and shown in IST. Signals and their evidence are never edited after creation.
 
 ## 8. Configuration
@@ -334,6 +339,12 @@ Later phases add: `stock_option_selling` (phase 9 remainder: universe filters
 min_open_interest and max_bid_ask_spread_pct, shortlist size and ranking weights, max_short_delta 0.20, hedge_strikes_out 2-3,
 max_loss_per_stock_spread_pct, entry window 20-35 days to expiry, profit_target_pct_of_credit 50, stop_multiple_of_credit 2,
 exit_days_before_expiry, recommended_capital_inr), `cutback`, `ladder`, `llm`, `go_live_gate`.
+
+2026-11-28 (backtest harness audit) adds `costs.options_schedule` (statutory option charges by date: STT on the sold
+premium, exchange charge, SEBI fee, stamp duty, IPFT; each entry `{from, value, source}`; the newest must equal
+`costs.options`; a date before a charge's first entry is COSTS_UNKNOWN_FOR_DATE, no entry; brokerage stays the plan's on
+every date), `options.backtest.lot_size_basis` (historical | current) and `stock_option_selling.backtest.universe`
+(point_in_time | current_2026).
 
 Rules:
 - Every rupee limit is derived as a percentage of `account.capital_inr`.

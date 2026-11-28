@@ -298,9 +298,11 @@ class OptionHistory:
         self.stats["bars_downloaded"] += len(bars)
         self.stats["bars_rejected"] += len(bad)
         self._asked[underlying][key] = len(bars)
+        bound = getattr(self.store, "read_until", None)        # a bounded run never sees a fetched row after it
         self._bars[underlying][key] = {
             datetime.fromisoformat(b[0]).astimezone(IST).date():
-                OptionBar(datetime.fromisoformat(b[0]).astimezone(IST).date(), *b[1:]) for b in bars}
+                OptionBar(datetime.fromisoformat(b[0]).astimezone(IST).date(), *b[1:]) for b in bars
+            if bound is None or datetime.fromisoformat(b[0]).astimezone(IST).date() <= bound}
         return self._bars[underlying][key]
 
     def bar(self, underlying: str, expiry: date, strike: float, right: str, d: date) -> OptionBar | None:
@@ -329,6 +331,16 @@ class IntradayBar:
     high: float
     low: float
     close: float
+    volume: float | None = None   # contracts traded in the bar as stored (None: not in the data)
+    oi: float | None = None
+
+
+def volume_flag(bar) -> str | None:
+    """'absent' (no volume in the data), 'zero' (a price with 0 traded) or None (traded volume > 0)."""
+    v = getattr(bar, "volume", None)
+    if v is None:
+        return "absent"
+    return "zero" if v <= 0 else None
 
 
 class OptionIntraday:
@@ -356,11 +368,16 @@ class OptionIntraday:
     def window(expiry: date) -> tuple[date, date]:
         return expiry - timedelta(days=INTRADAY_WINDOW_DAYS[0]), expiry - timedelta(days=INTRADAY_WINDOW_DAYS[1])
 
-    @staticmethod
-    def _by_day(rows) -> dict[date, list[IntradayBar]]:
+    def _by_day(self, rows) -> dict[date, list[IntradayBar]]:
         out: dict[date, list[IntradayBar]] = {}
-        for start, o, h, l, c, *_ in rows:
-            out.setdefault(start.astimezone(IST).date(), []).append(IntradayBar(start, o, h, l, c))
+        bound = getattr(self.store, "read_until", None)
+        for start, o, h, l, c, *rest in rows:
+            d = start.astimezone(IST).date()
+            if bound is not None and d > bound:            # the read bound also applies to freshly fetched rows
+                continue
+            vol = rest[0] if len(rest) > 0 else None
+            oi = rest[1] if len(rest) > 1 else None
+            out.setdefault(d, []).append(IntradayBar(start, o, h, l, c, vol, oi))
         return out
 
     def contract(self, underlying: str, expiry: date, strike: float, right: str) -> dict[date, list[IntradayBar]] | None:

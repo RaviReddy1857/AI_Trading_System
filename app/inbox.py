@@ -18,6 +18,10 @@ Put the files in data/inbox/ and press "Import inbox files" on the Data status p
   date,fii_net_cr,dii_net_cr: new days added to data/fii_dii.csv; a day already there is kept.
 - RBI decisions CSV (date, decision): RBI_POLICY rows in data/events.csv. A decision of "scheduled"
   records a planned meeting date (the Data status page then knows when a decision is due).
+- F&O lot sizes by contract month, for backtests (table lot_size_history): NSE's market-lots file (SYMBOL and
+  one column per contract month such as JAN-24 or Jan-2024; a blank cell = no contract that month) or our own
+  symbol,expiry_month,lot_size (expiry_month YYYY-MM or an expiry date). Two different lots for one stock and
+  month reject the file. A month the file does not give stays unknown (backtests then make no entry in it).
 
 A processed file moves to data/inbox/done/, a rejected one to data/inbox/rejected/ with a .reason.txt
 file saying why. Every row is tagged with its source file and the import date; duplicates are skipped.
@@ -50,9 +54,28 @@ class Rejected(ValueError):
     pass
 
 
+MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
+                                      start=1)}
+MONTH_COLUMN = re.compile(r"^\s*([A-Za-z]{3})[A-Za-z]*[-\s]?(\d{2}|\d{4})\s*$")
+
+
+def month_of_column(text: str) -> str | None:
+    """'JAN-24', 'Jan-2024', 'JAN 24' -> '2024-01'; anything else None."""
+    m = MONTH_COLUMN.match(text or "")
+    if not m or m.group(1).lower() not in MONTHS:
+        return None
+    y = int(m.group(2))
+    y = y + 2000 if y < 100 else y
+    return f"{y:04d}-{MONTHS[m.group(1).lower()]:02d}"
+
+
 def detect(header: list[str]) -> str | None:
     h = [_norm(x) for x in header]
     has = lambda *names: any(any(x.startswith(n) for n in names) for x in h)
+    if has("symbol") and has("lotsize", "marketlot") and has("expiry", "month"):
+        return "lot_sizes"
+    if has("symbol") and sum(1 for x in header if month_of_column(x)) >= 1 and not has("purpose"):
+        return "lot_sizes"
     if has("category") and has("net"):
         return "fii_dii"
     if has("date") and has("fiinet", "fii") and not has("symbol"):
@@ -208,6 +231,64 @@ def corporate_action_rows(text: str, name: str, now: datetime) -> list[dict]:
     return out
 
 
+# ---------------- F&O lot sizes by contract month ----------------
+LOT_SOURCE = "nse_lot_sizes"
+
+
+def lot_size_rows(text: str, name: str) -> list[tuple[str, str, int, str, str]]:
+    """(underlying, 'YYYY-MM', lot size, source, file) from NSE's market-lots file or the long form."""
+    rows = _rows(text)
+    head, body = rows[0], rows[1:]
+    si = _find(head, "symbol")
+    if si is None:
+        raise Rejected("lot-size file needs a SYMBOL column; found " + ", ".join(head))
+    li, ei = _find(head, "lotsize", "marketlot"), _find(head, "expirymonth", "expiry", "month")
+    cells: list[tuple[int, str, str, str]] = []           # (line, symbol, month, lot text)
+    if li is not None and ei is not None:
+        for n, r in enumerate(body, start=2):
+            sym, when = _cell(r, si).upper(), _cell(r, ei)
+            if not sym:
+                continue
+            try:
+                month = when[:7] if re.match(r"^\d{4}-\d{2}$", when[:7]) and len(when) in (7, 10) else None
+                month = month or parse_date(when).strftime("%Y-%m")
+            except ValueError:
+                raise Rejected(f"line {n}: expiry month '{when}' not understood (YYYY-MM or a date)")
+            cells.append((n, sym, month, _cell(r, li)))
+    else:
+        cols = [(i, month_of_column(h)) for i, h in enumerate(head)]
+        cols = [(i, m) for i, m in cols if m]
+        for n, r in enumerate(body, start=2):
+            sym = _cell(r, si).upper()
+            if not sym or sym in ("SYMBOL",) or "derivatives" in sym.lower():
+                continue
+            for i, m in cols:
+                cells.append((n, sym, m, _cell(r, i)))
+    out: dict[tuple[str, str], int] = {}
+    bad = []
+    for n, sym, month, txt in cells:
+        txt = txt.replace(",", "").strip()
+        if txt in ("", "-"):
+            continue                                       # no contract that month
+        try:
+            lot = int(float(txt))
+        except ValueError:
+            bad.append(f"line {n}: lot size '{txt}' for {sym} {month} is not a number")
+            continue
+        if lot <= 0 or lot != float(txt):
+            bad.append(f"line {n}: lot size '{txt}' for {sym} {month} is not a positive whole number")
+            continue
+        if (sym, month) in out and out[(sym, month)] != lot:
+            bad.append(f"line {n}: {sym} {month} has two lot sizes ({out[(sym, month)]} and {lot})")
+            continue
+        out[(sym, month)] = lot
+    if bad:
+        raise Rejected("; ".join(bad[:5]))
+    if not out:
+        raise Rejected("no lot sizes found in the file")
+    return [(sym, month, lot, LOT_SOURCE, name) for (sym, month), lot in sorted(out.items())]
+
+
 # ---------------- RBI decisions ----------------
 def rbi_events(text: str, name: str, now: datetime) -> list[Event]:
     rows = _rows(text)
@@ -264,6 +345,11 @@ def import_file(settings: Settings, store: Store, manual: ManualData, path: Path
         events, info = board_meeting_events(text, name, retrieved, stocks, now, board_meetings,
                                             lim.board_meetings_min_symbols, lim.board_meetings_edge_days)
         res = {**merge_into_file(manual, "events", events), **info}
+    elif kind == "lot_sizes":
+        lots = lot_size_rows(text, name)
+        added = store.replace_lot_sizes(lots, now)
+        store.log_import("lot_sizes", LOT_SOURCE, name, now, added, "inbox file")
+        res = {"ok": True, "added": added, "duplicates": 0, "errors": []}
     elif kind == "corporate_actions":
         acts = corporate_action_rows(text, name, now)
         added = store.save_corporate_actions(acts, replace_source=False)
@@ -273,7 +359,7 @@ def import_file(settings: Settings, store: Store, manual: ManualData, path: Path
         res = merge_into_file(manual, "events", rbi_events(text, name, now))
     if not res.get("ok", True):
         raise Rejected("; ".join(res.get("errors") or ["not saved"]))
-    if kind != "corporate_actions":
+    if kind not in ("corporate_actions", "lot_sizes"):
         store.log_import(kind, INBOX_SOURCE, name, now, res.get("added", 0), "inbox file")
     return {"file": name, "kind": kind, **res}
 
